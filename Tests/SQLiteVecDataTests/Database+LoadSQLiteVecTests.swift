@@ -12,7 +12,7 @@ struct `DatabaseLoadSQLiteVec tests` {
     configuration.prepareSQLiteVecExtension()
     let database = try DatabaseQueue(configuration: configuration)
     let buildFlags = try await database.write { db in
-      return try #sql("SELECT vec_debug()", as: String.self).fetchOne(db)
+      try Values(Vec.debug()).fetchOne(db)
     }
     let debugDescription = try #require(buildFlags)
 
@@ -27,6 +27,39 @@ struct `DatabaseLoadSQLiteVec tests` {
         expectNoDifference(debugDescription.contains("avx"), false)
       #endif
     #endif
+  }
+
+  @Test
+  func `Selects Version And Debug Info`() throws {
+    let versionQuery = Values<String>(Vec.version())
+    let debugQuery = Values<String>(Vec.debug())
+    let combinedQuery = Values(Vec.version(), Vec.debug())
+    expectNoDifference(versionQuery.query.prepare { "?\($0)" }.sql, "SELECT vec_version()")
+    expectNoDifference(debugQuery.query.prepare { "?\($0)" }.sql, "SELECT vec_debug()")
+    expectNoDifference(
+      combinedQuery.query.prepare { "?\($0)" }.sql,
+      "SELECT vec_version(), vec_debug()"
+    )
+
+    var configuration = Configuration()
+    configuration.prepareSQLiteVecExtension()
+    let database = try DatabaseQueue(configuration: configuration)
+    let (version, debug, combined) = try database.read { db in
+      (
+        try versionQuery.fetchOne(db),
+        try debugQuery.fetchOne(db),
+        try combinedQuery.fetchOne(db)
+      )
+    }
+
+    let resolvedVersion = try #require(version)
+    let resolvedDebug = try #require(debug)
+    let resolvedCombined = try #require(combined)
+    expectNoDifference(resolvedVersion.hasPrefix("v"), true)
+    expectNoDifference(resolvedDebug.contains("Version: \(resolvedVersion)"), true)
+    expectNoDifference(resolvedDebug.contains("Build flags:"), true)
+    expectNoDifference(resolvedCombined.0, resolvedVersion)
+    expectNoDifference(resolvedCombined.1, resolvedDebug)
   }
 
   @Test

@@ -25,6 +25,26 @@ import StructuredQueriesCore
 /// functions for missing values. Malformed vectors and dimension mismatches still produce errors.
 /// Use `.isNot(nil)` to filter scores, or `.ifnull(...)` with a deliberate fallback.
 public enum Vec {
+  /// Returns the loaded sqlite-vec extension version string.
+  ///
+  /// ```swift
+  /// let query = Values<String>(Vec.version())
+  /// // SELECT vec_version()
+  /// ```
+  public static func version() -> some QueryExpression<String> {
+    SQLQueryExpression("vec_version()")
+  }
+
+  /// Returns build metadata and enabled SIMD flags for the loaded sqlite-vec extension.
+  ///
+  /// ```swift
+  /// let query = Values<String>(Vec.debug())
+  /// // SELECT vec_debug()
+  /// ```
+  public static func debug() -> some QueryExpression<String> {
+    SQLQueryExpression("vec_debug()")
+  }
+
   /// Matches a query vector expression against a vec0 column with the same encoding.
   ///
   /// The left expression must refer to a vec0 vector column. SQLiteVec enforces the KNN query's

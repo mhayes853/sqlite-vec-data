@@ -85,6 +85,8 @@ variable-size results (`as:` selects a fixed, dimension-checked decoder).
   (``VecEach``), `VecEachOf<Int8>`, or `VecEachOf<Bool>`.
 - **Compatibility**: Comparisons require matching encodings; `as:` must match the output encoding.
   Float64 and Turso formats are unsupported.
+- **Extension info**: `Vec.version()` (`vec_version()`) and `Vec.debug()` (`vec_debug()`) return
+  the loaded sqlite-vec version and build/SIMD metadata as `String`.
 
 | Operation | Float32 | Signed Int8 | Packed bits |
 | --- | --- | --- | --- |
