@@ -5,16 +5,14 @@ StructuredQueries helpers for Turso Database's native vector functions.
 ## Overview
 
 ``TursoVec`` generates SQL and bindings for the
-[Turso vector API](https://docs.turso.tech/sql-reference/functions/vector). Execute them with a
-compatible driver. This module exports `StructuredQueriesVectorCore` and works with ordinary
-`@Table` models.
-
-SQL comments show generated queries; placeholders represent bound values.
+[Turso vector API](https://docs.turso.tech/sql-reference/functions/vector) on ordinary `@Table`
+models, and exports `StructuredQueriesVectorCore`. Execute queries with a compatible Turso driver.
+SQL comments show generated SQL (`?` is a bound parameter).
 
 ### Create a table and search
 
-Execute this schema through your driver, following
-[Turso's table example](https://turso.tech/blog/a-complete-guide-to-database-per-agent-architecture):
+Create the table through your driver
+([Turso table example](https://turso.tech/blog/a-complete-guide-to-database-per-agent-architecture)):
 
 ```sql
 CREATE TABLE documents (
@@ -24,12 +22,12 @@ CREATE TABLE documents (
 );
 ```
 
-`F32_BLOB(4)` describes four-dimensional Float32 with
+`F32_BLOB(4)` (or `BLOB`) has
 [BLOB affinity](https://github.com/tursodatabase/turso/blob/2487f62c372c99a21551a6450d4a10309c7dad2b/core/vdbe/affinity.rs#L186-L202).
-Plain `BLOB` also works. Turso does not enforce the
-[declared count](https://github.com/tursodatabase/turso-go/blob/ea06d135c592ae9a653ebf6ba5e069c8417c030c/turso_test.go#L354-L366);
-`EmbeddingVector<4>` validates decoded dimensions. Fixed types require iOS 26,
-macOS 26, tvOS 26, watchOS 26, or visionOS 26.
+Turso does not enforce the
+[declared count](https://github.com/tursodatabase/turso-go/blob/ea06d135c592ae9a653ebf6ba5e069c8417c030c/turso_test.go#L354-L366),
+so `EmbeddingVector<4>` (iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26) validates dimensions
+on decode; use `[Float].VectorBytesRepresentation` with `@Column(as:)` for variable sizes:
 
 ```swift
 import StructuredQueriesSQLite
@@ -70,15 +68,12 @@ let prepared = query.query.prepare { "?\($0)" }
 // Pass prepared.sql and prepared.bindings to your driver.
 ```
 
-The query excludes undefined cosine distances before ranking.
-
-For variable-size values, use `[Float].VectorBytesRepresentation` with `@Column(as:)`. Distance
-ordering searches candidate rows exactly; narrow them with `where`. Experimental sparse indexing
-uses separate DDL without a helper.
+Distance ordering scans candidate rows exactly—narrow them with `where`. Experimental sparse
+indexing requires separate DDL.
 
 ### Formats and distances
 
-Convert JSON explicitly using the constructor for the column's format:
+Convert JSON strings with the constructor matching your column format:
 
 | Helper | SQL function | Default result |
 | --- | --- | --- |
@@ -96,16 +91,15 @@ let distances = Document.select {
 // FROM "documents"
 ```
 
-`distanceCosine`, `distanceL2`, `distanceDot` (negative dot product), and `distanceJaccard` rank
-closer matches lower. Operands need matching encodings and equal known counts; Turso checks
-variable counts. Numeric Jaccard is weighted; binary Jaccard compares true-bit sets. Binary L2
-is unavailable.
+`distanceCosine`, `distanceL2`, `distanceDot` (negative dot product), and `distanceJaccard`
+(weighted for numeric, true-bit sets for binary) rank closer matches lower; binary L2 is
+unavailable. Operands must share an encoding and any known fixed dimension count.
 
 ### Compatible constructor inputs
 
-Constructors accept JSON strings or vectors with a ``TursoVectorEncoding``: shared Float32, Turso Float64,
-binary, quantized, and sparse layouts. Fixed and custom values inherit compatibility from their
-canonical encoding. `extract` requires a compatible vector.
+Constructors accept JSON strings or vectors whose `Encoding` conforms to ``TursoVectorEncoding``
+(shared Float32 and Turso Float64, binary, quantized, and sparse); `extract` requires a compatible
+vector. Raw Double, Float16, SQLiteVec Int8, and packed bits are unsupported.
 
 ```swift
 let vector: [Float].VectorBytesRepresentation = [1, 2, 3]
@@ -115,19 +109,12 @@ let json = TursoVec.extract(precise)
 // vector_extract(vector64(?))
 ```
 
-Raw Double, Float16, SQLiteVec Int8, and packed bits are unsupported. Use
-`.TursoFloat64BytesRepresentation` for Double and `.TursoBinaryBytesRepresentation` for binary. Generic
-forwarding needs `where V.Encoding: TursoVectorEncoding`, plus operation-specific constraints.
-
-`@Column(as:)` can store arbitrary BLOBs; compatibility checks apply to Turso helpers. The database
-validates JSON, variable dimensions, and value-dependent conversions.
-
 ### Floating-point BLOB strategies
 
-Shared strategies store raw little-endian scalars. `.TursoFloat64BytesRepresentation` writes and
-validates the required Float64 type byte. Float32 supports the shared strategy or
-`.TursoFloat32BytesRepresentation`, which also reads tagged blobs. The two Float32 strategies write raw bytes and
-share an encoding identity.
+`.TursoFloat64BytesRepresentation` adds and validates Turso's Float64 type byte (distinct encoding
+from raw Double). `.TursoFloat32BytesRepresentation` also reads tagged Float32 blobs while writing
+raw bytes and sharing Float32's encoding identity. Both support arrays, inline arrays, and fixed
+vectors:
 
 ```swift
 @Table("precise_documents")
@@ -145,13 +132,10 @@ let query = PreciseDocument.select { TursoVec.distanceL2($0.embedding, to: turso
 // FROM "precise_documents"
 ```
 
-Strategies support arrays, inline arrays, and fixed values, delegating dimensions, equality, and
-hashing to the shared strategy. Raw and Turso Float64 have distinct encoding identities.
-
 ### Quantized vectors
 
-``TursoQuantized8Vector`` stores UInt8 `codes`, `scale`, and `shift`, reconstructing
-`Float(code) * scale + shift`. This affine format differs from FP8 and sqlite-vec Int8.
+``TursoQuantized8Vector`` stores affine UInt8 `codes`, `scale`, and `shift`
+(`Float(code) * scale + shift`; not FP8 or sqlite-vec Int8) and binds directly:
 
 ```swift
 // CREATE TABLE compressed_documents (id INTEGER PRIMARY KEY, embedding BLOB NOT NULL);
@@ -171,14 +155,13 @@ let insert = QuantizedDocument.insert { ($0.id, $0.embedding) } values: {
 // INSERT INTO "compressed_documents" ("id", "embedding") VALUES (?, ?)
 ```
 
-`init(quantizing:)` applies min/max quantization. `init(codes:scale:shift:)` validates finite
-components and nonnegative scale. Reading and rebinding preserve them; `decodedValues()`
-reconstructs floats. Values bind directly without `@Column(as:)`.
+`init(quantizing:)` applies min/max quantization; `init(codes:scale:shift:)` validates finite
+components and nonnegative `scale`.
 
 ### Sparse vectors
 
-``TursoSparseFloat32Vector`` stores logical dimensions, sorted unique indices, and Float32 values,
-suited to TF-IDF, bag-of-words, and mostly zero features:
+``TursoSparseFloat32Vector`` stores logical dimensions, sorted unique indices, and Float32 values
+(8 bytes per entry + 5 bytes overhead; creates no index):
 
 ```swift
 // CREATE TABLE sparse_documents (id INTEGER PRIMARY KEY, embedding BLOB NOT NULL);
@@ -197,14 +180,14 @@ let query = SparseDocument.select { TursoVec.distanceJaccard($0.embedding, to: s
 // FROM "sparse_documents"
 ```
 
-Compression omits signed zeros; component initialization preserves explicit zeros and IEEE bits.
-Decoding stays sparse; `denseValues()` allocates a dense array. Storage uses eight bytes per entry
-plus five per vector, so dense embeddings can grow. Sparse storage creates no index.
+`init(compressing:)` drops signed zeros; component initialization preserves explicit zeros and
+IEEE bits.
 
 ### Binary vectors
 
-`.TursoBinaryBytesRepresentation` on `[Bool]` and `BinaryEmbeddingVector<N>` preserves exact counts,
-including partial bytes:
+`.TursoBinaryBytesRepresentation` on `[Bool]` and `BinaryEmbeddingVector<N>` adds padding and
+format metadata to preserve exact bit counts (unlike SQLiteVec's `.PackedBitsRepresentation` or
+raw `packedBytes`):
 
 ```swift
 // CREATE TABLE binary_documents (id INTEGER PRIMARY KEY, embedding BLOB NOT NULL);
@@ -222,11 +205,9 @@ let query = BinaryDocument.select { TursoVec.distanceHamming($0.embedding, to: b
 // FROM "binary_documents"
 ```
 
-Binary cosine is Hamming distance: `distanceHamming` returns `Double` (SQL REAL); local Hamming
-returns `Int`. Extraction and dot distance use true = +1, false = -1; Jaccard compares true-bit sets.
-
-`packedBytes` exposes raw payload only; `.TursoBinaryBytesRepresentation` adds padding and format
-metadata. SQLiteVec's `.PackedBitsRepresentation` uses a different layout.
+`distanceHamming` calls `vector_distance_cos` and returns `Double` (local `hammingDistance` returns
+`Int`). Extraction and dot distance map `true` to `+1` and `false` to `-1`; Jaccard compares true
+bits.
 
 ### Concatenate and slice
 
@@ -237,9 +218,11 @@ let sliced = TursoVec.slice(joined, from: 1, to: 3)
 // vector_slice(vector_concat(vector32(?), vector32(?)), ?, ?)
 ```
 
-`concat` accepts matching dense Float32/Float64. `slice` also accepts sparse Float32, with inclusive
-start and exclusive end. Neither accepts quantized or binary. For sparse concatenation, convert
-through dense Float32:
+`concat` accepts matching dense Float32/Float64; `slice` (`from` inclusive, `to` exclusive) also
+accepts sparse Float32. Neither accepts quantized or binary. Concatenate sparse vectors through
+dense Float32 because
+[Turso's sparse concat](https://github.com/tursodatabase/turso/blob/fc98dacd13a047feb7389f3abd67c4a4f0d0edc4/core/vector/operations/concat.rs#L24)
+does not shift the second operand's indices:
 
 ```swift
 let left = TursoVec.vector32Sparse("[0, 1]")
@@ -252,16 +235,11 @@ let joined = TursoVec.vector32Sparse(
 // vector32_sparse(vector_concat(vector32(vector32_sparse(?)), vector32(vector32_sparse(?))))
 ```
 
-This allocates dense intermediates because the
-[engine's sparse concat](https://github.com/tursodatabase/turso/blob/fc98dacd13a047feb7389f3abd67c4a4f0d0edc4/core/vector/operations/concat.rs#L24)
-does not shift the second operand's indices.
-
 ### Encoding capabilities
 
-``TursoVectorEncoding`` identifies supported layouts. ``TursoNumericVectorEncoding`` supports L2
-and branches into ``TursoFloat32Encoding``, ``TursoFloat64Encoding``, ``TursoQuantized8Encoding``,
-and ``TursoSparseFloat32Encoding``. ``TursoBinaryEncoding`` refines the base and
-`BinaryVectorEncoding`.
+``TursoVectorEncoding`` branches into ``TursoNumericVectorEncoding`` (L2; leaves
+``TursoFloat32Encoding``, ``TursoFloat64Encoding``, ``TursoQuantized8Encoding``,
+``TursoSparseFloat32Encoding``) and ``TursoBinaryEncoding`` (refining `BinaryVectorEncoding`):
 
 ```swift
 func numericDistance<L: VectorBytesRepresentable & QueryBindable,
@@ -278,14 +256,10 @@ let distance = numericDistance(left, to: right)
 // vector_distance_l2(?, ?)
 ```
 
-Conformance promises valid Turso bytes; it does not convert them. Capabilities apply to fixed and
-variable values. Slice and concat retain their format restrictions.
-
 ### Fixed-size results and bytes
 
-``FixedTursoQuantized8Vector`` stores inline UInt8 codes, scale, and shift. ``FixedTursoSparseFloat32Vector``
-fixes logical dimensions with variable entries. Both bind directly; `init(validating:)` and decoding
-check counts while preserving encoded components:
+``FixedTursoQuantized8Vector`` and ``FixedTursoSparseFloat32Vector`` bind directly and check
+dimensions in `init(validating:)` and decoding:
 
 ```swift
 let supplied = try TursoQuantized8Vector(codes: [10, 20], scale: 2, shift: 1)
@@ -309,29 +283,17 @@ let suppliedValues = inline.decodedValues() // [21, 41]: scale and shift are pre
 let sparseEntries = Array(zip(sized.indices, sized.values)) // [(1, 2), (3, 5)]
 ```
 
-Conversions preserve fixed dimensions through `VectorDimensions<N>`. Length-preserving `as:`
-results reject conflicting known counts; JSON and variable inputs validate fixed results when
-decoding. Distances reject unequal known counts but allow fixed/variable pairs. Concat accepts
-different counts; slices and concat default to variable results, with `as:` for fixed results
-validated during decoding. `as:` does not add SQL validation: using the expression inside another
-function or an insertion does not invoke its vector decoder. Enforce stored-data invariants in
-the database when needed.
-
-Values expose `vectorBytes` and `init(vectorBytes:)`. Encoded equality compares component bits;
-dense equality follows scalar semantics.
-
-Invalid components throw ``TursoVectorError``: handle `code`, use `reason` for diagnostics, and
-include a default in code switches. Malformed bytes throw `VectorDecodingError`.
+Constructors preserve fixed dimensions; `concat` and `slice` default to variable results (`as:`
+decodes fixed counts without adding SQL validation for nested expressions or inserts). Values
+expose `vectorBytes` and `init(vectorBytes:)` (encoded equality compares bits; dense equality uses
+scalar semantics). Invalid components throw ``TursoVectorError`` (switch on `code` with a default;
+`reason` is diagnostic); malformed bytes throw `VectorDecodingError`.
 
 ### Missing vectors and undefined scores
 
-Numeric L2/dot (including Quantized8), cosine, and Jaccard return `Double?`: computations that
-produce NaN become SQL NULL. SQL quantization can produce nonfinite parameters even from finite
-inputs, without invoking Swift constructor validation. Binary dot/Hamming retain `Double` for
-nonoptional inputs.
-
-Use `whenPresent` with nullable inputs. Its CASE guard skips the native function for missing
-values, and its closure retains encoding and dimension checks:
+Numeric L2/dot (including Quantized8), cosine, and Jaccard return `Double?` (`NaN` becomes SQL
+`NULL`, including from SQL quantization of finite inputs); binary dot/Hamming return `Double`.
+Use `whenPresent` for nullable inputs:
 
 ```swift
 let candidate: [Float].VectorBytesRepresentation? = [0.2, 0.4, 0.6, 0.8]
@@ -343,8 +305,8 @@ let fallback = score.ifnull(2)
 // ifnull(CASE WHEN (?) IS NULL THEN NULL ELSE vector_distance_cos("documents"."embedding", ?) END, ?)
 ```
 
-Keep the nullable score to preserve undefined results in fetched rows. For nearest-neighbor
-ranking, exclude undefined scores with `.isNot(nil)` or choose an explicit large fallback:
+Ascending SQL order puts `NULL` first. Filter undefined scores with `.isNot(nil)` or sort with a
+large fallback (never `0` for L2, which ranks as an exact match):
 
 ```swift
 // CREATE TABLE compressed_documents (id INTEGER PRIMARY KEY, embedding BLOB NOT NULL);
@@ -368,11 +330,10 @@ let matchesWithFallback = CompressedDocument
   .select { ($0.id, score) }
 ```
 
-`definedMatches` excludes undefined distances. `matchesWithFallback` keeps those rows and uses
-a large score for ordering; its selected score remains nullable. Avoid a zero fallback for L2:
-zero represents a perfect match. Ascending SQL order puts NULL first.
-Missing inputs and undefined scores both decode as nil; inspect the input separately when that
-distinction matters. Malformed bytes and mismatched dimensions still throw.
+Missing inputs and undefined scores both decode as `nil`; malformed bytes and dimension mismatches
+still throw.
 
-See the [shared vector documentation](https://swiftpackageindex.com/mhayes853/sqlite-vec-data/main/documentation/structuredqueriesvectorcore/)
-and [migration guide](https://github.com/mhayes853/sqlite-vec-data/blob/main/Sources/SQLiteVecData/Documentation.docc/VectorMigration.md).
+### See also
+
+- [Shared vector documentation](https://swiftpackageindex.com/mhayes853/sqlite-vec-data/main/documentation/structuredqueriesvectorcore/)
+- [Migration guide](https://github.com/mhayes853/sqlite-vec-data/blob/main/Sources/SQLiteVecData/Documentation.docc/VectorMigration.md)
