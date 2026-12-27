@@ -4,12 +4,12 @@ SQLiteData integration for sqlite-vec vector search.
 
 ## Overview
 
-This module exports `SQLiteData` and `StructuredQueriesSQLiteVecCore` for loading sqlite-vec,
-creating vec0 tables, and executing queries.
+Exports `SQLiteData` and `StructuredQueriesSQLiteVecCore` for loading sqlite-vec, creating `vec0`
+tables, and running vector queries.
 
 ### Load the extension
 
-Per-connection preparation is recommended on every platform, including database pool readers:
+Prepare every connection (including pool readers) with `prepareSQLiteVecExtension()`:
 
 ```swift
 import SQLiteVecData
@@ -19,8 +19,8 @@ configuration.prepareSQLiteVecExtension()
 let database = try SQLiteData.defaultDatabase(configuration: configuration)
 ```
 
-On non-Apple platforms, ``registerSQLiteVecAutoExtension()`` is an alternative process-wide
-setup. Choose it instead of per-connection preparation and call it before opening connections:
+Alternatively, on non-Apple platforms, call ``registerSQLiteVecAutoExtension()`` once before
+opening connections:
 
 ```swift
 import SQLiteVecData
@@ -31,7 +31,7 @@ let database = try SQLiteData.defaultDatabase()
 
 ### Create a table and search
 
-Execute the schema in your database migration:
+Run the `vec0` DDL in a migration, then query with `Vec0`:
 
 ```swift
 // CREATE VIRTUAL TABLE Embeddings USING vec0(embedding float[3], label text);
@@ -59,13 +59,13 @@ let neighbors = try database.read { db in
 }
 ```
 
-See [sqlite-vec query helpers](https://swiftpackageindex.com/mhayes853/sqlite-vec-data/main/documentation/structuredqueriessqliteveccore/)
-for Float32, Int8, binary vectors, and scalar functions. Distance scores can be nil for undefined
-results; filter them with `.isNot(nil)` or choose an explicit `.ifnull(...)` fallback.
+See the [sqlite-vec query guide](https://swiftpackageindex.com/mhayes853/sqlite-vec-data/main/documentation/structuredqueriessqliteveccore/)
+for Float32, Int8, binary vectors, and scalar functions. Undefined distances decode as `nil`;
+filter with `.isNot(nil)` or supply an `.ifnull(...)` fallback.
 
 ### Testing
 
-Use the same connection preparation in tests on any platform:
+Use `prepareSQLiteVecExtension()` on any platform:
 
 ```swift
 import SQLiteVecData
@@ -90,9 +90,9 @@ struct `Vector tests` {
 }
 ```
 
-Add `SQLiteVecDataTestSupport` for the `.sqliteVecAutoExtension` suite trait. It registers
-sqlite-vec process-wide on non-Apple platforms and does nothing on Apple, so Apple connections
-still need `prepareSQLiteVecExtension()`:
+`SQLiteVecDataTestSupport` provides `.sqliteVecAutoExtension`, which registers sqlite-vec
+process-wide on non-Apple platforms (no-op on Apple, where connections still need
+`prepareSQLiteVecExtension()`):
 
 ```swift
 import SQLiteVecDataTestSupport
@@ -103,9 +103,8 @@ struct `Auto Extension Vector tests` {
 }
 ```
 
-### Turso Database
+### See also
 
-Use `StructuredQueriesTursoVecCore` with a compatible driver for
-[native Turso queries](https://swiftpackageindex.com/mhayes853/sqlite-vec-data/main/documentation/structuredqueriestursoveccore/).
-
-Upgrading from 0.x? See <doc:VectorMigration>.
+- [Turso Database queries](https://swiftpackageindex.com/mhayes853/sqlite-vec-data/main/documentation/structuredqueriestursoveccore/)
+  (`StructuredQueriesTursoVecCore`)
+- <doc:VectorMigration> for upgrading from 0.x
