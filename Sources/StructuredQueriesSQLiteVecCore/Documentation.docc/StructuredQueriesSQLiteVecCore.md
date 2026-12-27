@@ -4,14 +4,13 @@ StructuredQueries helpers for [sqlite-vec](https://github.com/asg017/sqlite-vec)
 
 ## Overview
 
-Use ``Vec0`` tables, column helpers, or the ``Vec`` namespace. This module exports
-`StructuredQueriesVectorCore`; load sqlite-vec through `SQLiteVecData` or your driver.
-
-SQL comments show generated queries; placeholders represent bound values.
+Provides ``Vec0`` tables, column helpers, and the ``Vec`` namespace, and exports
+`StructuredQueriesVectorCore`. Load sqlite-vec via `SQLiteVecData` or your own driver. SQL comments
+show generated SQL (`?` is a bound parameter).
 
 ### Create a table and search
 
-Execute the schema before querying:
+Execute the `vec0` schema before querying:
 
 ```swift
 import StructuredQueriesSQLite
@@ -38,7 +37,8 @@ let query = Embedding
 // LIMIT ?
 ```
 
-`match` accepts bound values and computed expressions with matching encodings:
+`match` requires a `vec0` vector column with matching encoding plus a `LIMIT` or `k` constraint,
+and accepts bound values or computed expressions:
 
 ```swift
 let query = Embedding
@@ -57,8 +57,6 @@ let freeform = Embedding
 // WHERE (("Embeddings"."embedding" MATCH vec_normalize(?)))
 // LIMIT ?
 ```
-
-`match` requires a vec0 vector column. Nearest-neighbor queries require `LIMIT` or a `k` constraint.
 
 ### Distances and vector operations
 
@@ -79,14 +77,14 @@ let sliced = Vec.slice(vector, start: 0, end: 2)
 // vec_slice(?, 0, 2)
 ```
 
-Scalar helpers accept bound values, computed expressions, and BLOB columns. Slices default to
-variable-size results; `as:` selects a fixed result with dimension-checked decoding.
+Helpers accept bound values, computed expressions, and BLOB columns. Slices default to
+variable-size results (`as:` selects a fixed, dimension-checked decoder).
 
-Float32 distances and cosine return `Double?`; Int8 L1/L2 and Hamming return `Double`.
-Int8 L1 is cast to REAL. Length returns `Int`.
-Iteration yields `VecEachOf<Float?>` (also ``VecEach``), `VecEachOf<Int8>`, or `VecEachOf<Bool>`.
-
-Column and namespace helpers support these encodings:
+- **Return types**: Float32 distances and cosine return `Double?`; Int8 L1 (cast to `REAL`), Int8
+  L2, and Hamming return `Double`; `length` returns `Int`; iteration yields `VecEachOf<Float?>`
+  (``VecEach``), `VecEachOf<Int8>`, or `VecEachOf<Bool>`.
+- **Compatibility**: Comparisons require matching encodings; `as:` must match the output encoding.
+  Float64 and Turso formats are unsupported.
 
 | Operation | Float32 | Signed Int8 | Packed bits |
 | --- | --- | --- | --- |
@@ -96,12 +94,10 @@ Column and namespace helpers support these encodings:
 | Hamming distance | — | — | Yes |
 | Binary sign quantization | Yes | Yes | — |
 
-Comparisons require matching encodings; `as:` must match the output encoding. Float64 and
-Turso-specific formats are unsupported.
-
 ### Iterate over elements
 
-``VecEach`` exposes `rowid` and `value` for joins, filters, and aggregates:
+``VecEach`` exposes `rowid` and `value`, automatically attaching the hidden vector constraint in
+standalone queries, joins, and correlated subqueries:
 
 ```swift
 let elements = Vec.each(vector)
@@ -135,8 +131,6 @@ let withNegativeElements = Embedding
 //   ("vec_each"."vector" = "Embeddings"."embedding") AND (("vec_each"."value") < (?))))
 ```
 
-Both forms supply the hidden vector constraint, including in correlated subqueries.
-
 ### Float32 JSON and fixed dimensions
 
 ```swift
@@ -148,19 +142,16 @@ let result = Vec.add(normalized, Vec.f32("[0, 2, 0]"))
 // vec_add(vec_normalize(vec_f32(?)), vec_f32(?))
 ```
 
-`Vec.f32` accepts JSON and optional `as:` strategies. Constructors, quantization, normalization,
-and arithmetic preserve known dimensions; a fixed arithmetic operand determines the result count
-when the other is variable-size. Distances, arithmetic, and `MATCH` reject unequal fixed counts.
-The database checks variable inputs; decoding validates fixed results. Length-preserving `as:`
-results require compatible known counts. Slice bounds and lengths remain runtime checks.
-
-`as:` selects the decoding representation; it does not add SQL validation. Using the expression
-inside another function or an insertion does not invoke its vector decoder. Enforce stored-data
-invariants in the database when needed.
+Constructors, quantization, normalization, and arithmetic preserve known fixed dimensions (a fixed
+operand determines the result count when paired with a variable one). Distances, arithmetic, and
+`MATCH` reject mismatched fixed counts at compile time; variable inputs and slice bounds are
+checked at runtime. `as:` only chooses the Swift decoder—it adds no SQL validation for nested
+expressions or inserts.
 
 ### Signed Int8 vectors
 
-Use `[Int8].Int8BytesRepresentation` for one signed byte per component:
+Use `[Int8].Int8BytesRepresentation` (one signed byte per component); bound values emit
+`vec_int8(?)` automatically:
 
 ```swift
 // CREATE VIRTUAL TABLE Int8Embeddings USING vec0(embedding int8[3], label text);
@@ -188,8 +179,8 @@ let query = Int8Embedding
 // LIMIT ?
 ```
 
-`Vec.int8` tags signed bytes or parses integer JSON. Bound Int8 values attach the subtype in
-inserts and queries. vec0 cannot update Int8 or binary vectors in place ([sqlite-vec#53](https://github.com/asg017/sqlite-vec/issues/53)); delete and reinsert the row.
+`Vec.int8` tags signed bytes or parses integer JSON. `vec0` cannot update Int8 or binary vectors in
+place ([sqlite-vec#53](https://github.com/asg017/sqlite-vec/issues/53))—delete and reinsert instead.
 
 ```swift
 let floats: [Float].VectorBytesRepresentation = [-1, 0, 0.5, 2]
@@ -202,16 +193,14 @@ let fixedCodes = Vec.quantizeInt8(
 // vec_quantize_int8(?, 'unit')
 ```
 
-Quantization maps [-1, 1] to signed codes, clamps, and truncates toward zero with Float32 rounding.
-It adds no normalization, scale, or shift. Keep arithmetic results in range to avoid overflow.
+`quantizeInt8` maps `[-1, 1]` to `[-128, 127]`, clamping and truncating toward zero without
+normalization, scale, or shift. Keep arithmetic results in Int8 range to avoid overflow.
 
 ### Binary vectors
 
-`.PackedBitsRepresentation` on `[Bool]` and `BinaryEmbeddingVector<N>` stores raw bytes, least
-significant bit first. Counts must be divisible by eight. The shared binary value supports partial
-bytes; this SQLiteVec strategy does not.
-
-Validate user-provided components before wrapping them:
+`.PackedBitsRepresentation` on `[Bool]` and `BinaryEmbeddingVector<N>` requires counts and slice
+bounds divisible by 8 (unlike shared `BinaryEmbeddingVector`). Use `init(validating:)` for untrusted
+inputs—it throws `InvalidDimensionsError`, whereas nonthrowing APIs precondition alignment:
 
 ```swift
 let components = [true, false, true, false, false, false, false, true]
@@ -220,11 +209,6 @@ let fixed = try BinaryEmbeddingVector<8>.PackedBitsRepresentation(
   validating: BinaryEmbeddingVector<8>(packedBytes: bits.vectorBytes)
 )
 ```
-
-Both initializers throw `[Bool].PackedBitsRepresentation.InvalidDimensionsError` with the rejected
-`dimensions`. Nonthrowing construction, literals, and mutation precondition alignment.
-
-Binary slices require byte-aligned bounds:
 
 ```swift
 // CREATE VIRTUAL TABLE BinaryEmbeddings USING vec0(embedding bit[8], label text);
@@ -252,18 +236,17 @@ let query = BinaryEmbedding
 // LIMIT ?
 ```
 
-Bound packed bits attach the binary subtype in inserts and queries. `Vec.quantizeBinary` maps
-positive Float32 or Int8 components to true bits. `Vec.bit` tags bytes without quantizing.
+Bound packed bits emit `vec_bit(?)`. `Vec.quantizeBinary` maps positive Float32/Int8 values to
+`true`; `Vec.bit` tags raw bytes without quantizing. Note bit order: `Vec.each` iterates MSB-first,
+while Swift indices and `Vec.toJSON` use LSB-first within each byte.
 
-`Vec.each` iterates most significant bit first; Swift indices and `Vec.toJSON` use least significant
-bit first within each byte.
+### Encoding capabilities and fixed-size types
 
-### Encoding capabilities
-
-``SQLiteVecVectorEncoding`` supplies the SQL subtype hook. ``SQLiteVecNumericEncoding`` supports
-L2, cosine, and arithmetic for Float32 and Int8; L1 needs an exact layout.
-``SQLiteVecFloat32Encoding``, ``SQLiteVecInt8Encoding``, and ``SQLiteVecBinaryEncoding`` identify
-exact layouts. Binary also refines `BinaryVectorEncoding`.
+- ``SQLiteVecVectorEncoding`` provides the `sqliteVecExpression` subtype hook (auto-tagging Int8
+  and binary, passing Float32 through).
+- ``SQLiteVecNumericEncoding`` enables L2, cosine, and arithmetic (L1 requires an exact leaf).
+- Leaf protocols ``SQLiteVecFloat32Encoding``, ``SQLiteVecInt8Encoding``, and
+  ``SQLiteVecBinaryEncoding`` (refining `BinaryVectorEncoding`) identify exact layouts.
 
 ```swift
 func numericDistance<L: VectorBytesRepresentable, R: VectorBytesRepresentable>(
@@ -279,21 +262,14 @@ let distance = numericDistance(left, to: right)
 // vec_distance_l2(vec_int8(?), vec_int8(?))
 ```
 
-Custom encodings adopt a leaf protocol and validate bytes and dimensions. Its default
-`sqliteVecExpression` tags Int8 and binary; Float32 passes through. Two-vector operations still
-require matching canonical encodings and compatible dimensions.
-
-### Fixed-size values
-
-`EmbeddingVector<N>` binds Float32 directly. Int8 uses
-`FixedEmbeddingVector<N, Int8>.Int8BytesRepresentation`; binary uses
-`BinaryEmbeddingVector<N>.PackedBitsRepresentation`. Fixed types require iOS 26,
-macOS 26, tvOS 26, watchOS 26, or visionOS 26.
+For fixed-size vectors (iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26), `EmbeddingVector<N>`
+binds Float32 directly; Int8 uses `FixedEmbeddingVector<N, Int8>.Int8BytesRepresentation`; binary
+uses `BinaryEmbeddingVector<N>.PackedBitsRepresentation`.
 
 ### Missing vectors and undefined scores
 
-Float32 distances and cosine can return `nil` for undefined numerical results, even with nonnull
-vectors. Filter scores before ranking; ascending SQL order otherwise puts NULL first:
+Float32 distances and cosine return `nil` for undefined results, and SQL `NULL` sorts first in
+ascending order. Filter with `.isNot(nil)` or pick a non-zero `.ifnull(...)` fallback:
 
 ```swift
 let ranked = Embedding
@@ -309,8 +285,7 @@ let score = Vec.distanceCosine(vector, to: vector).ifnull(2)
 // ifnull(vec_distance_cosine(?, ?), ?)
 ```
 
-Choose fallbacks deliberately: replacing a missing distance with zero would rank it as an exact match.
-Use `whenPresent` for nullable inputs; its closure receives a nonoptional expression:
+Use `whenPresent` for nullable vector inputs:
 
 ```swift
 let candidate: [Float].VectorBytesRepresentation? = [0.1, 0.2, 0.3]
@@ -318,10 +293,12 @@ let normalized = candidate.whenPresent { Vec.normalize($0) }
 // CASE WHEN (?) IS NULL THEN NULL ELSE vec_normalize(?) END
 ```
 
-`vec0.distance` is also nil outside KNN; `k` is a query constraint and returns NULL when selected.
-Float32 iteration yields `(Int, Float?)`: keep nil positions to preserve dimensions. Fetch the vector
-BLOB when NaN bit patterns matter.
+`vec0.distance` is also `nil` outside KNN; `k` returns `NULL` when selected. Float32 `vec_each`
+yields `(Int, Float?)`—keep `nil` elements to preserve dimensions, or fetch the raw BLOB if `NaN`
+bit patterns matter.
 
-See the [shared vector documentation](https://swiftpackageindex.com/mhayes853/sqlite-vec-data/main/documentation/structuredqueriesvectorcore/),
-[sqlite-vec API reference](https://alexgarcia.xyz/sqlite-vec/api-reference.html), and
-[migration guide](https://github.com/mhayes853/sqlite-vec-data/blob/main/Sources/SQLiteVecData/Documentation.docc/VectorMigration.md).
+### See also
+
+- [Shared vector documentation](https://swiftpackageindex.com/mhayes853/sqlite-vec-data/main/documentation/structuredqueriesvectorcore/)
+- [sqlite-vec API reference](https://alexgarcia.xyz/sqlite-vec/api-reference.html)
+- [Migration guide](https://github.com/mhayes853/sqlite-vec-data/blob/main/Sources/SQLiteVecData/Documentation.docc/VectorMigration.md)
