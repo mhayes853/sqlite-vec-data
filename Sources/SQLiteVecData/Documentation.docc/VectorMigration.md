@@ -1,53 +1,47 @@
 # Migrating from 0.x to 1.0
 
-Update existing SQLiteVec clients for the reusable vector core and stricter SQL format checks.
+Update existing SQLiteVec clients for the shared vector core, stricter format checks, and Turso
+support.
 
 ## Overview
 
-This release changes SQLiteVec APIs and behavior and adds Turso Database support:
-
-| Existing API or behavior | Updated API or behavior |
+| 0.x | 1.0 |
 | --- | --- |
-| Swift 6.1 or later | Swift 6.3 or later |
-| `Database.loadSQLiteVecExtension()` loads sqlite-vec on Apple platforms only | Also works on other platforms under the default `SQLiteVecStaticAPI` trait, and throws `SQLITE_MISUSE` there without it. The new `Configuration.prepareSQLiteVecExtension()` calls it for every connection |
-| `NEON` trait enabled by default; `AVX` trait opt-in | Renamed `SQLiteVecNEON` and `SQLiteVecAVX`, both enabled by default. x86 checks for AVX at runtime and falls back to scalar code |
-| sqlite-vec only uses the API table passed to its entry point | The default `SQLiteVecStaticAPI` trait calls the linked SQLite's functions directly; disable it for SQLite builds that do not export them |
-| Vector types defined in `StructuredQueriesSQLiteVecCore` | Shared types defined in `StructuredQueriesVectorCore`, re-exported by the SQLiteVec target |
-| Nominal `EmbeddingVector<N>` struct | `EmbeddingVector<N>` aliases `FixedEmbeddingVector<N, Float>` |
-| `EmbeddingVector<N>.VectorBytesRepresentation` aliases the vector itself | A wrapper whose `queryOutput` is the vector; direct Float32 binding still works |
-| Custom `VectorBytesRepresentable` with only a representation type | Also declares `Scalar`, `Encoding`, byte serialization, and byte decoding |
-| Client extensions on Float32-only vector types | Add a `Scalar == Float` or `Element == Float` constraint when the extension depends on Float32 |
-| Float32 embedding equality compares raw memory | Element-wise equality: signed zeros compare equal and NaNs compare unequal |
-| Decoding ignores incomplete floating-point elements | Malformed byte lengths, tags, and fixed dimensions throw |
-| SQLiteVec functions accept arbitrary vector representations | Input and output `Encoding` constraints enforce the supported formats |
+| Swift 6.1+ | Swift 6.3+ |
+| `Database.loadSQLiteVecExtension()` works on Apple only | Also works on non-Apple under default `SQLiteVecStaticAPI` (throws `SQLITE_MISUSE` without it); `Configuration.prepareSQLiteVecExtension()` configures every connection |
+| `NEON` default; `AVX` opt-in | Renamed `SQLiteVecNEON` and `SQLiteVecAVX`, both default (x86 runtime dispatch with scalar fallback) |
+| sqlite-vec uses only the extension API table | Default `SQLiteVecStaticAPI` calls linked SQLite directly; disable if your SQLite build doesn't export those symbols |
+| Vector types in `StructuredQueriesSQLiteVecCore` | Shared types in `StructuredQueriesVectorCore`, re-exported by SQLiteVec modules |
+| Nominal `EmbeddingVector<N>` | Typealias for `FixedEmbeddingVector<N, Float>` |
+| `EmbeddingVector<N>.VectorBytesRepresentation == Self` | Wrapper whose `queryOutput` is the vector (direct Float32 binding still works) |
+| Custom `VectorBytesRepresentable` defines only representation | Also declares `Scalar`, `Encoding`, `vectorBytes`, and `init(vectorBytes:)` |
+| Unconstrained extensions on Float32 vector types | Constrain `Scalar == Float` or `Element == Float` |
+| Raw-memory Float32 equality | Scalar equality (`-0.0 == 0.0`, `NaN != NaN`) |
+| Decoding ignores trailing incomplete bytes | Malformed lengths, tags, and fixed dimensions throw `VectorDecodingError` |
+| Arbitrary vector representations in SQLiteVec helpers | Enforced via `Encoding` constraints |
 | Binary functions return Float32 representations | Binary functions return packed-bit representations |
-| `quantizeInt8(scale:)` passes an unsupported numeric argument | `quantizeInt8()` emits SQLiteVec's supported `'unit'` argument and returns signed Int8 codes |
-| `int8()` exposes Int8 bytes as Float32 values | `Vec.int8` accepts signed-byte expressions or integer JSON and returns an Int8 representation |
-| Int8 and packed-bit values bind as untagged blobs, so vec0 rejects record inserts | They bind as `vec_int8(?)` and `vec_bit(?)`, attaching SQLiteVec's subtype wherever StructuredQueries binds them |
-| Distances return `Double`; vec0 `distance` returns `Double` and `k` returns `Int` | Float32 L1/L2, all cosine distances, and `distance` return `Double?`; `k` returns `Int?`; Int8 L1/L2 and Hamming remain `Double` |
-| `length()` and `Vec.length` return `Double` | They return `Int`, matching the integer SQLiteVec's `vec_length` produces |
-| `vecEach()` and `Vec.each` always return `SelectOf<VecEach>` with `Float` values | `VecEach` aliases `VecEachOf<Float?>` for Float32 vectors; Int8 and packed bits return `VecEachOf<Int8>` and `VecEachOf<Bool>` |
-| Float32 and binary column slices preserve the original vector type | Slices return variable-size representations; use `as:` to select a matching fixed-size result |
+| `quantizeInt8(scale:)` passes unsupported numeric arg | `quantizeInt8()` emits `'unit'` and returns signed Int8 codes |
+| `int8()` exposes Int8 bytes as Float32 | `Vec.int8` tags signed bytes or parses integer JSON into Int8 |
+| Bound Int8/packed bits omit subtype, failing vec0 inserts | Bind as `vec_int8(?)` / `vec_bit(?)` automatically |
+| Distances/vec0 `distance` return `Double`; `k` returns `Int` | Float32 L1/L2, cosine, and `distance` return `Double?`; `k` returns `Int?`; Int8 L1/L2 and Hamming stay `Double` |
+| `length()` / `Vec.length` return `Double` | Return `Int` |
+| `vecEach()` / `Vec.each` return `VecEach` (`Float`) | `VecEach` aliases `VecEachOf<Float?>`; Int8/bits return `VecEachOf<Int8>` / `VecEachOf<Bool>` |
+| Slices preserve fixed vector type | Slices return variable-size results; pass `as:` for a fixed size |
 
 ### Imports and package products
 
-`SQLiteVecData` and `StructuredQueriesSQLiteVecCore` re-export shared Float32 APIs, including
-qualified names. Existing imports need no extra product for `EmbeddingVector` or
-`[Float].VectorBytesRepresentation`.
+- `SQLiteVecData` and `StructuredQueriesSQLiteVecCore` re-export shared Float32 APIs and
+  `.PackedBitsRepresentation`—existing imports need no extra product.
+- Use `StructuredQueriesVectorCore` for database-independent values (`BinaryEmbeddingVector` and
+  `packedBytes` live here) and `StructuredQueriesTursoVecCore` for Rust-based Turso Database
+  (excluding libSQL DiskANN and `vector_top_k`).
+- Fixed types require iOS 26, macOS 26, tvOS 26, watchOS 26, or visionOS 26; variable-size
+  strategies support earlier platforms.
 
-`.PackedBitsRepresentation` remains available through `StructuredQueriesSQLiteVecCore` or
-`SQLiteVecData`, with unchanged bytes and dimensions. Core-only and Turso-only imports omit it.
-`BinaryEmbeddingVector` and partial-byte `packedBytes` remain in core.
+### Existing Float32 values and tables
 
-Use `StructuredQueriesVectorCore` for database-independent values; use `StructuredQueriesTursoVecCore`
-for Rust-based Turso Database, excluding libSQL DiskANN and `vector_top_k`.
-
-Fixed values require iOS 26, macOS 26, tvOS 26, watchOS 26, or visionOS 26. Variable-size
-strategies support earlier package platforms.
-
-### Keep existing Float32 values and tables
-
-Keep existing Float32 declarations and bindings:
+Existing Float32 declarations and little-endian BLOBs need no schema or data rewrite (sqlite-vec
+reads native Float32, excluding big-endian BLOBs):
 
 ```swift
 @Table("Embeddings")
@@ -65,17 +59,12 @@ let query = Embedding
 // LIMIT ?
 ```
 
-Valid Float32 BLOBs on little-endian platforms and Codable scalar arrays keep their format; no
-table or data rewrite is needed. SQLiteVec reads native Float32, so big-endian BLOBs are excluded.
-Int8 and packed bits have no multibyte endianness.
+Incomplete BLOBs and wrong fixed component counts now throw instead of partially decoding.
 
-Incomplete BLOBs now throw instead of partially decoding; repair affected rows. Fixed strategies
-also validate stored component counts.
+### Extensions and representation identities
 
-### Update extensions and representation identities
-
-`EmbeddingVector<N>` and `EmbeddingVector64<N>` alias one generic type. Constrain Float32
-extensions explicitly:
+Because `EmbeddingVector<N>` and `EmbeddingVector64<N>` alias `FixedEmbeddingVector`, constrain
+Float32 extensions explicitly:
 
 ```swift
 // Before: extension EmbeddingVector { ... }
@@ -87,8 +76,6 @@ extension FixedEmbeddingVector where Scalar == Float {
 let squaredNorm = EmbeddingVector<3>([1, 2, 3]).squaredNorm() // 14
 ```
 
-Constrain Float32 array extensions with `Element == Float`:
-
 ```swift
 extension Array.VectorBytesRepresentation where Element == Float {
   var squaredNorm: Float {
@@ -99,7 +86,8 @@ let embedding: [Float].VectorBytesRepresentation = [1, 2, 3]
 let squaredNorm = embedding.squaredNorm // 14
 ```
 
-`EmbeddingVector<N>.VectorBytesRepresentation` is a wrapper. Update assumptions of type identity:
+`EmbeddingVector<N>.VectorBytesRepresentation` is now a wrapper (Float32 still binds directly;
+Float64 and binary require explicit strategies):
 
 ```swift
 let vector = EmbeddingVector<3>([1, 2, 3])
@@ -107,16 +95,11 @@ let vector = EmbeddingVector<3>([1, 2, 3])
 let binding = EmbeddingVector<3>.VectorBytesRepresentation(queryOutput: vector)
 ```
 
-Float32 remains directly bindable. Float64 and binary use explicit strategies.
+### Turso framing and constructor constraints
 
-### Select Turso floating-point framing explicitly
-
-Shared codecs now store raw little-endian scalars. Float32 rejects trailing tags; Double neither
-adds nor consumes Turso's tag.
-
-Use `.TursoFloat64BytesRepresentation` for Double arrays, inline arrays, and `EmbeddingVector64<N>`.
-It preserves existing Turso BLOBs without rewriting rows. For tagged Float32 rows, use
-`.TursoFloat32BytesRepresentation`; shared Float32 still supports untagged bytes.
+Shared codecs store raw little-endian bytes without tags. For Turso Double columns, use
+`.TursoFloat64BytesRepresentation` (distinct `Encoding` from raw Double so Turso doesn't read it as
+Float32). For tagged Float32 blobs, use `.TursoFloat32BytesRepresentation`:
 
 ```swift
 let values = EmbeddingVector64<3>([1, 2, 3])
@@ -126,16 +109,8 @@ let distance = TursoVec.distanceL2(binding, to: candidate)
 // vector_distance_l2(?, ?)
 ```
 
-Raw and Turso Float64 have distinct `Encoding` identities. Untagged Double bytes would be read as
-Float32, so Turso helpers require the tagged strategy.
-
-### Constrain Turso constructor inputs
-
-Turso constructors accept JSON string expressions or vectors with `Encoding: TursoVectorEncoding`;
-`extract` requires a vector. Use Turso strategies for Double and binary. Raw Float16 and SQLiteVec
-Int8 are unsupported; shared Float32 works directly.
-
-Constrain generic constructor and extraction helpers:
+Turso constructors accept JSON or vectors with `Encoding: TursoVectorEncoding` (shared Float32 plus
+Turso strategies; raw Double, Float16, and SQLiteVec Int8/packed bits are unsupported):
 
 ```swift
 func vectorJSON<V: VectorBytesRepresentable & QueryBindable>(
@@ -148,15 +123,11 @@ let json = vectorJSON(embedding)
 // vector_extract(?)
 ```
 
-The protocol belongs to `StructuredQueriesTursoVecCore`. Existing compatible canonical encodings
-need no extra conformance. `@Column(as:)` stays database-independent.
+### Custom vector conformances
 
-### Update custom vector conformances
-
-`Encoding` identifies the serialized layout; `VectorBytesRepresentation` selects a value wrapper,
-including dimensions. Reuse a canonical encoding only when your bytes match.
-
-A custom Float32 binding can reuse shared serialization:
+`Encoding` identifies the byte layout (independent of dimensions); `VectorBytesRepresentation`
+selects the query wrapper (preserving `Scalar`, `Encoding`, and `Dimensions`). Declare
+`Dimensions = Void` on self-representing runtime types; validate counts on custom fixed types:
 
 ```swift
 struct CustomVector: Hashable, Sendable, QueryBindable, VectorBytesRepresentable {
@@ -183,32 +154,22 @@ let distance = Vec.distanceL2(embedding, to: queryVector)
 // vec_distance_l2(?, ?)
 ```
 
-The protocol supplies BLOB binding and decoding defaults. Custom fixed types must validate counts;
-declaring an encoding promises compatible bytes without converting them.
+Custom `VectorScalar` conformers provide `BitPattern`, `bitPattern`, and `init(bitPattern:)`; put
+database framing in integration strategies rather than overriding raw codecs.
 
-Both associated representations now conform to `VectorBytesRepresentable` and `QueryBindable`
-with matching scalars. The query wrapper preserves `Encoding` and `Dimensions`; inconsistent
-metadata fails compilation. Self-representing runtime types declare `Dimensions = Void` to resolve
-recursive constraints. Canonical encodings stay independent of fixed counts.
+### Packed-bit validation and fixed dimensions
 
-Custom `VectorScalar` conformers supply unsigned fixed-width `BitPattern`, `bitPattern`, and
-`init(bitPattern:)`. Generic codec extensions preserve little-endian bits; they are not customization
-points. Put database framing in integration strategies. Float16, Float, and Double conform, but
-Float16 and new scalar conformances do not imply database query support.
-
-### Validate packed-bit input and carry fixed dimensions
-
-Validate binary inputs with `init(validating:)`. Partial bytes throw `InvalidDimensionsError` with
-the rejected `dimensions`. Nonthrowing construction, literals, and mutation precondition alignment:
+Validate untrusted binary inputs with `init(validating:)` (throws `InvalidDimensionsError`;
+nonthrowing APIs precondition byte alignment):
 
 ```swift
 let bits = try [Bool].PackedBitsRepresentation(validating: [Bool](repeating: true, count: 16))
 let payload = bits.vectorBytes // [0xff, 0xff]; partial bytes throw instead of trapping.
 ```
 
-`Dimensions` defaults to `Void`; custom fixed types use `VectorDimensions<N>`. Distances, arithmetic,
-and `MATCH` reject unequal known counts; the database checks runtime-sized operands. Carry dimensions
-in generic helpers:
+`Dimensions` is `Void` for runtime-sized vectors or `VectorDimensions<N>` for fixed counts.
+Two-vector operations reject unequal known counts at compile time. Forward `Dimensions` in generic
+helpers:
 
 ```swift
 func distance<L: VectorBytesRepresentable, R: VectorBytesRepresentable>(
@@ -223,14 +184,6 @@ let expression = distance(EmbeddingVector<3>([1, 0, 0]), to: EmbeddingVector<3>(
 // vec_distance_l2(?, ?)
 ```
 
-Constrain a runtime operand's `Dimensions` to `Void` instead. Length-preserving operations retain
-compatible counts, including explicit `as:` results. JSON and variable inputs validate fixed results
-when decoding; slices and concat have runtime bounds and result lengths. `Vec.f32` now accepts JSON.
-
-`Vec.bit` and `.bit()` reject Float32. Use `quantizeBinary()` for signs or packed bits for tagging.
-
-Turso constructors retain fixed counts. Forward them explicitly in generic helpers:
-
 ```swift
 func precise<let count: Int, V: VectorBytesRepresentable & QueryBindable>(
   _ embedding: some QueryExpression<V>
@@ -242,11 +195,14 @@ let converted = precise(EmbeddingVector<3>([0.1, 0.2, 0.3]))
 // vector64(?)
 ```
 
-Use `as:` with a runtime-sized strategy to erase dimensions explicitly.
+`Vec.f32` now accepts JSON; `Vec.bit` and `.bit()` reject Float32 (use `quantizeBinary()` instead).
+Pass a runtime-sized strategy to `as:` to erase fixed dimensions.
 
-### Carry encoding constraints in generic SQL helpers
+### Encoding constraints, capabilities, and slices
 
-Add the operation's encoding constraint to generic SQLiteVec helpers:
+Constrain generic SQLiteVec helpers to a concrete encoding or capability protocol
+(`SQLiteVecNumericEncoding`, `SQLiteVecFloat32Encoding`, `SQLiteVecInt8Encoding`,
+`SQLiteVecBinaryEncoding`; Turso adds `TursoNumericVectorEncoding` and leaf encodings):
 
 ```swift
 func float32Length<V: VectorBytesRepresentable>(
@@ -258,12 +214,22 @@ let dimensions = float32Length(EmbeddingVector<3>([0.1, 0.2, 0.3]))
 // vec_length(?)
 ```
 
-Float32 and Int8 support numeric distances and arithmetic; only Float32 normalizes. Packed bits
-support Hamming. All three support inspection, slices, iteration, and `MATCH`. Comparisons require
-matching encodings, preventing mixed numeric formats or binary framing.
+```swift
+func numericDistance<L: VectorBytesRepresentable, R: VectorBytesRepresentable>(
+  _ left: some QueryExpression<L>, to right: some QueryExpression<R>
+) -> some QueryExpression<Double?>
+where L.Encoding: SQLiteVecNumericEncoding, L.Encoding == R.Encoding,
+  L.Dimensions == R.Dimensions {
+  Vec.distanceL2(left, to: right)
+}
+let left: [Int8].Int8BytesRepresentation = [3, 4, 0]
+let right: [Int8].Int8BytesRepresentation = [0, 0, 0]
+let distance = numericDistance(left, to: right)
+// vec_distance_l2(vec_int8(?), vec_int8(?))
+```
 
-Conveniences extend `QueryExpression` for bound values, computed vectors, and BLOB columns.
-Slices default to variable-size results:
+Slices now return variable-size results by default; pass `as:` for a fixed count matching the slice
+length:
 
 ```swift
 let prefix = Embedding.columns.embedding.slice(0..<2)
@@ -272,22 +238,17 @@ let fixedPrefix = Embedding.columns.embedding.slice(0..<2, as: EmbeddingVector<2
 // vec_slice("Embeddings"."embedding", 0, 2)
 ```
 
-`as:` must match the output encoding and decoded count; select a fixed count equal to slice length.
+Direct `SQLiteVecVectorEncoding` conformances must supply `sqliteVecExpression` (leaf protocols
+provide defaults). `TursoVectorEncoding` now inherits `VectorBytesRepresentable`.
 
-### Decode lengths and vector elements with their SQL types
+### Lengths, iteration, and binary results
 
-`length()` and `Vec.length` now return `QueryExpression<Int>`. Update decoded and compared lengths.
-
-`vec_each` returns REAL for Float32 and integers for Int8/bits. Use `VecEach` (`VecEachOf<Float?>`),
-`VecEachOf<Int8>`, or `VecEachOf<Bool>` accordingly. Compare values with matching literals and
-update explicit Int8/binary table types.
-
-Int8 L1 now uses `CAST(... AS REAL)`. Distance nullability is covered in "Handle nullable results
-and inputs" below.
-
-### Decode binary results as bits
-
-Decode binary results with `[Bool].PackedBitsRepresentation` or a fixed binary strategy:
+- `length()` / `Vec.length` return `QueryExpression<Int>`.
+- `vec_each` yields `VecEach` (`VecEachOf<Float?>`), `VecEachOf<Int8>`, or `VecEachOf<Bool>`.
+- Int8 L1 uses `CAST(... AS REAL)`.
+- Binary functions return `[Bool].PackedBitsRepresentation` (or a fixed binary strategy), bind as
+  `vec_bit(?)`, require byte-aligned counts/slices, and differ from Turso's metadata-bearing binary
+  format. Swift indexes bits LSB-first within a byte; `vec_each` iterates MSB-first.
 
 ```swift
 let floats: [Float].VectorBytesRepresentation = [1, -1, 1, 0, -1, 1, 0, -1]
@@ -300,17 +261,11 @@ let fixedBits = Vec.quantizeBinary(
 // vec_quantize_binary(?)
 ```
 
-`Vec.bit` tags existing bytes; `Vec.quantizeBinary` converts Float32 or Int8 signs. Packed counts
-and slice bounds must be byte-aligned.
+### Int8 quantization and storage
 
-Bound packed bits render as `vec_bit(?)`, so record inserts need no wrapper. Swift indexes bits
-least significant first within a byte; `vec_each` uses most significant first.
-
-Turso's binary strategy adds type and dimension metadata and cannot replace SQLiteVec packed bits.
-
-### Replace the Int8 quantization and conversion APIs
-
-Replace both namespace and column calls that passed `scale:`:
+Remove `scale:` from `quantizeInt8`—it now emits `'unit'`, mapping `[-1, 1]` to signed
+`[-128, 127]` without normalization, scale, or shift. Replace numeric `.int8()` conversions with
+`.quantizeInt8()` (`Vec.int8` only tags signed bytes or parses integer JSON):
 
 ```swift
 // Before: Vec.quantizeInt8(Embedding.columns.embedding, scale: 1.0)
@@ -322,16 +277,9 @@ let query = Embedding.select { $0.embedding.quantizeInt8() }
 // FROM "Embeddings"
 ```
 
-`scale:` caused a SQLite error. The replacement emits `vec_quantize_int8(vector, 'unit')`, mapping
-[-1, 1] to [-128, 127], clamping, and truncating toward zero with Float32 rounding. It does not
-normalize; call `Vec.normalize` if needed. Results are `[Int8].Int8BytesRepresentation`, without
-scale, shift, or implicit dequantization.
-
-`Vec.int8` tags signed bytes or parses integer JSON; it does not convert Float32. Replace numeric
-`.int8()` calls with `.quantizeInt8()` and consume signed codes. Intentional byte reinterpretation
-requires explicit SQL and Int8 decoding.
-
-Store signed codes with a strategy from `StructuredQueriesSQLiteVecCore`:
+Store signed codes with `[Int8].Int8BytesRepresentation` (or
+`FixedEmbeddingVector<N, Int8>.Int8BytesRepresentation`); bound values emit `vec_int8(?)`
+automatically:
 
 ```swift
 @Table("Int8Embeddings")
@@ -356,64 +304,24 @@ let neighbors = Int8Embedding
 // LIMIT ?
 ```
 
-SQL subtypes do not survive storage. Bound Int8 values render as `vec_int8(?)`, so record inserts
-need no wrapper; use `Vec.int8` for other expressions. vec0 cannot update Int8 or binary vectors in place ([sqlite-vec#53](https://github.com/asg017/sqlite-vec/issues/53)); delete and reinsert the row. Existing Int8 bytes
-keep their layout.
+`vec0` cannot update Int8 or binary vectors in place
+([sqlite-vec#53](https://github.com/asg017/sqlite-vec/issues/53))—delete and reinsert instead.
+SQLiteVec signed Int8 differs from Turso affine UInt8; migrate via Float32 or JSON, not raw bytes.
 
-Fixed Int8 uses `FixedEmbeddingVector<N, Int8>.Int8BytesRepresentation` for `@Column(as:)` and
-`as:` results. Int8 is not a `VectorScalar`. Its signed codes differ from Turso affine UInt8; migrate
-through Float32 values or integer JSON, not raw signed bytes.
+### Equality, errors, and nullable scores
 
-### Use encoding capabilities in generic helpers
-
-Replace concrete encoding constraints with engine capabilities. SQLiteVec provides numeric,
-Float32, Int8, and binary branches; Turso adds Float64, quantized, and sparse. Scalar, encoding,
-and dimension relationships remain enforced:
-
-```swift
-func numericDistance<L: VectorBytesRepresentable, R: VectorBytesRepresentable>(
-  _ left: some QueryExpression<L>, to right: some QueryExpression<R>
-) -> some QueryExpression<Double?>
-where L.Encoding: SQLiteVecNumericEncoding, L.Encoding == R.Encoding,
-  L.Dimensions == R.Dimensions {
-  Vec.distanceL2(left, to: right)
-}
-let left: [Int8].Int8BytesRepresentation = [3, 4, 0]
-let right: [Int8].Int8BytesRepresentation = [0, 0, 0]
-let distance = numericDistance(left, to: right)
-// vec_distance_l2(vec_int8(?), vec_int8(?))
-```
-
-Leaf protocols promise exact layouts. SQLiteVec leaves inherit subtype hooks; direct base
-conformances supply `sqliteVecExpression`. `TursoVectorEncoding` now inherits
-`VectorBytesRepresentable`; built-ins need no changes. Raw IEEE codec adapters retain input checks.
-
-### Account for equality and decoding behavior
-
-Float32 equality and hashing now follow scalar semantics: signed zeros compare equal; NaNs compare
-unequal, even to themselves. Compare `vectorBytes` for bit identity; persist values, not Swift hashes.
-
-`VectorDecodingError` is nonexhaustive; include `@unknown default` in switches.
-
-Decoding throws `VectorDecodingError.invalidBytes(reason:)` for lengths or metadata and
-`dimensionMismatch(expected:actual:)` for fixed counts. Handle these alongside corrupt database data.
-`reason` explains the failure, including Turso validation errors encountered while decoding; it is
-diagnostic text, so match the case rather than the reason.
-
-### Handle nullable results and inputs
-
-Float32 distances, all cosine/Jaccard distances, and Turso numeric L2/dot (including Quantized8)
-return `Double?`. SQL quantization can produce nonfinite parameters without invoking Swift
-constructor validation. SQLiteVec Int8 L1/L2 and binary dot/Hamming retain `Double`.
-`vec0.distance` is nullable outside KNN or for undefined scores; `k` returns NULL when selected.
-Float32 iteration is now `VecEachOf<Float?>`; preserve nil positions instead of dropping components.
-
-Use `whenPresent` to call scalar helpers with nullable vectors or JSON. It guards missing inputs
-with CASE and preserves already-nullable results. Pass a second nullable operand as
-`left.whenPresent(right) { left, right in ... }`. Existing nonoptional calls retain their SQL.
-Filter scores with `.isNot(nil)` or choose an `.ifnull(...)` fallback; ascending SQL puts NULL first.
-
-For nullable columns, wrap the strategy in Optional:
+- **Equality**: Float32 equality and hashing use scalar semantics (`-0.0 == 0.0`, `NaN != NaN`);
+  compare `vectorBytes` for bit identity.
+- **Errors**: `VectorDecodingError` is nonexhaustive (include `@unknown default`), throwing
+  `.invalidBytes(reason:)` or `.dimensionMismatch(expected:actual:)`. Match cases rather than the
+  diagnostic `reason` string.
+- **Nullable results**: Float32 distances, cosine/Jaccard, Turso numeric L2/dot (including
+  Quantized8), and `vec0.distance` return `Double?`; `k` returns `Int?`; Float32 iteration yields
+  `VecEachOf<Float?>`. SQLiteVec Int8 L1/L2 and binary dot/Hamming stay `Double`. Filter with
+  `.isNot(nil)` or pick a non-zero `.ifnull(...)` fallback (ascending SQL puts `NULL` first).
+- **Nullable inputs**: Wrap optional columns in `Optional` strategies and use `whenPresent` (or
+  `left.whenPresent(right) { ... }`). SQL `NULL` decodes as `nil`, corrupt BLOBs still throw, and
+  `NaN` inside a vector stays a component (though SQL scalar extraction may expose it as `NULL`):
 
 ```swift
 @Table("optional_documents")
@@ -425,7 +333,3 @@ let lengths = OptionalDocument.select { $0.embedding.whenPresent { Vec.length($0
 // SELECT CASE WHEN ("optional_documents"."embedding") IS NULL THEN NULL ELSE vec_length("optional_documents"."embedding") END
 // FROM "optional_documents"
 ```
-
-`VectorBytesRepresentable` stays nonoptional. Optional strategies decode SQL NULL as nil; corrupt
-BLOBs still throw. NaN inside a valid vector remains a component, not a missing vector. Raw BLOB
-round trips preserve its bits; SQL scalar extraction can expose it as NULL.
