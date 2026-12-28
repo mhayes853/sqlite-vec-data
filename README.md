@@ -178,10 +178,10 @@ let insert = Document.insert { ($0.id, $0.content, $0.embedding) } values: {
 
 let vector: [Float].VectorBytesRepresentation = [0.2, 0.4, 0.6, 0.8]
 let query = Document
-  .where { TursoVec.distanceCosine($0.embedding, to: vector).isNot(nil) }
-  .order { TursoVec.distanceCosine($0.embedding, to: vector).asc() }
+  .where { $0.embedding.turso.distanceCosine(to: vector).isNot(nil) }
+  .order { $0.embedding.turso.distanceCosine(to: vector).asc() }
   .limit(5)
-  .select { ($0.content, TursoVec.extract($0.embedding)) }
+  .select { ($0.content, $0.embedding.turso.extract()) }
 // SELECT "documents"."content", vector_extract("documents"."embedding")
 // FROM "documents"
 // WHERE ((vector_distance_cos("documents"."embedding", ?)) IS NOT (NULL))
@@ -193,7 +193,8 @@ let prepared = query.query.prepare { "?\($0)" }
 ```
 
 Turso does not enforce `F32_BLOB(4)`'s dimension count, distance ordering scans candidate rows
-(narrow with `where`), and numeric distances return `Double?`.
+(narrow with `where`), and numeric distances return `Double?`. Every `.turso` method also has a
+`TursoVec` function, such as `TursoVec.distanceCosine($0.embedding, to: vector)`.
 
 | Constructor | Swift result |
 | --- | --- |
