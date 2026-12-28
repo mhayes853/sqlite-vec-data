@@ -6,6 +6,9 @@ import StructuredQueriesCore
 /// Convert JSON explicitly before distance comparisons, using the same format on both sides.
 /// The database checks dimensions and value-dependent restrictions.
 ///
+/// Distances, `extract`, and `slice` are also available from vector expressions through their
+/// `turso` property. See ``TursoVecOperations``.
+///
 /// Numeric L2/dot (including Quantized8), cosine, and Jaccard may yield SQL NULL. Binary
 /// dot/Hamming are nonnullable for valid vectors. Use `whenPresent` for nullable inputs;
 /// malformed vectors and dimension mismatches still produce errors. Filter scores with

@@ -49,10 +49,10 @@ let insert = Document.insert { ($0.id, $0.content, $0.embedding) } values: {
 
 let vector = EmbeddingVector<4>([0.2, 0.4, 0.6, 0.8])
 let query = Document
-  .where { TursoVec.distanceCosine($0.embedding, to: vector).isNot(nil) }
-  .order { TursoVec.distanceCosine($0.embedding, to: vector).asc() }
+  .where { $0.embedding.turso.distanceCosine(to: vector).isNot(nil) }
+  .order { $0.embedding.turso.distanceCosine(to: vector).asc() }
   .limit(5)
-  .select { ($0.content, TursoVec.extract($0.embedding)) }
+  .select { ($0.content, $0.embedding.turso.extract()) }
 // SELECT "documents"."content", vector_extract("documents"."embedding")
 // FROM "documents"
 // WHERE ((vector_distance_cos("documents"."embedding", ?)) IS NOT (NULL))
@@ -71,6 +71,27 @@ let prepared = query.query.prepare { "?\($0)" }
 Distance ordering scans candidate rows exactly—narrow them with `where`. Experimental sparse
 indexing requires separate DDL.
 
+### Expression methods
+
+The `turso` property on vector columns, bound vectors, and computed vectors returns
+``TursoVecOperations``, which offers the distance functions, `extract`, and `slice`. Each generates
+the same SQL as its ``TursoVec`` counterpart:
+
+```swift
+let query = Document.select {
+  (
+    $0.embedding.turso.distanceL2(to: vector),
+    $0.embedding.turso.slice(from: 0, to: 2).turso.extract()
+  )
+}
+// SELECT vector_distance_l2("documents"."embedding", ?), vector_extract(vector_slice("documents"."embedding", ?, ?))
+// FROM "documents"
+```
+
+Constructors and `concat` are only on ``TursoVec``. When `StructuredQueriesSQLiteVecCore` is also
+imported, `$0.embedding.distanceL2(to:)` without the namespace generates sqlite-vec's
+`vec_distance_l2`, which Turso does not provide.
+
 ### Formats and distances
 
 Convert JSON strings with the constructor matching your column format:
@@ -85,7 +106,7 @@ Convert JSON strings with the constructor matching your column format:
 
 ```swift
 let distances = Document.select {
-  TursoVec.distanceCosine($0.embedding, to: TursoVec.vector32("[0.2, 0.4, 0.6, 0.8]"))
+  $0.embedding.turso.distanceCosine(to: TursoVec.vector32("[0.2, 0.4, 0.6, 0.8]"))
 }
 // SELECT vector_distance_cos("documents"."embedding", vector32(?))
 // FROM "documents"
