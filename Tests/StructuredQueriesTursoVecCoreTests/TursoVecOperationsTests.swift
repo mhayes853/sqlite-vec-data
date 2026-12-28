@@ -139,6 +139,71 @@ struct `TursoVecOperations tests` {
     requireNonnullable(fixedBits.turso.distanceDot(to: runtimeBits))
     requireNonnullable(runtimeBits.turso.distanceDot(to: fixedBits))
   }
+
+  @Test
+  func `Extracts And Slices Match Their TursoVec Counterparts`() throws {
+    let float: [Float].VectorBytesRepresentation = [1, 2, 3]
+    let double: [Double].TursoFloat64BytesRepresentation = [1, 2, 3]
+    let quantized = try TursoQuantized8Vector(quantizing: [1, 2, 3])
+    let sparse = try TursoSparseFloat32Vector(compressing: [0, 2, 0])
+    let bits: [Bool].TursoBinaryBytesRepresentation = [true, false, true]
+    expectSameSQL(float.turso.extract(), TursoVec.extract(float))
+    expectSameSQL(double.turso.extract(), TursoVec.extract(double))
+    expectSameSQL(quantized.turso.extract(), TursoVec.extract(quantized))
+    expectSameSQL(sparse.turso.extract(), TursoVec.extract(sparse))
+    expectSameSQL(bits.turso.extract(), TursoVec.extract(bits))
+    expectSameSQL(float.turso.slice(from: 0, to: 2), TursoVec.slice(float, from: 0, to: 2))
+    expectSameSQL(double.turso.slice(from: 0, to: 2), TursoVec.slice(double, from: 0, to: 2))
+    expectSameSQL(sparse.turso.slice(from: 0, to: 2), TursoVec.slice(sparse, from: 0, to: 2))
+  }
+
+  @Test
+  func `Slices Chain Into Extracts And Distances`() {
+    let vector: [Float].VectorBytesRepresentation = [1, 2]
+    let query = Document.select {
+      (
+        $0.embedding.turso.slice(from: 1, to: 3).turso.extract(),
+        $0.embedding.turso.slice(from: 1, to: 3).turso.distanceDot(to: vector)
+      )
+    }
+    let prepared = query.query.prepare { "?\($0)" }
+    expectNoDifference(
+      prepared.sql,
+      """
+      SELECT vector_extract(vector_slice("documents"."embedding", ?1, ?2)), vector_distance_dot(vector_slice("documents"."embedding", ?3, ?4), ?5)
+      FROM "documents"
+      """
+    )
+    expectNoDifference(
+      prepared.bindings,
+      [.int(1), .int(3), .int(1), .int(3), vector.queryBinding]
+    )
+  }
+
+  @Test
+  @available(iOS 26.0, macOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
+  func `Slices Decode With Requested Fixed Dimensions`() throws {
+    let float: [Float].VectorBytesRepresentation = [1, 2, 3]
+    let double: [Double].TursoFloat64BytesRepresentation = [1, 2, 3]
+    let sparse = try TursoSparseFloat32Vector(compressing: [0, 2, 0])
+    let slices = [
+      requireTwoDimensions(float.turso.slice(from: 0, to: 2, as: EmbeddingVector<2>.self)),
+      requireTwoDimensions(
+        double.turso.slice(
+          from: 0,
+          to: 2,
+          as: EmbeddingVector64<2>.TursoFloat64BytesRepresentation.self
+        )
+      ),
+      requireTwoDimensions(
+        sparse.turso.slice(from: 0, to: 2, as: FixedTursoSparseFloat32Vector<2>.self)
+      )
+    ]
+    expectNoDifference(
+      slices.map { $0.prepare { "?\($0)" }.sql },
+      Array(repeating: "vector_slice(?1, ?2, ?3)", count: 3)
+    )
+  }
 }
 
 @Table("documents")
@@ -175,3 +240,10 @@ private func expectSameSQL<Value>(
 
 private func requireNullable(_ expression: some QueryExpression<Double?>) {}
 private func requireNonnullable(_ expression: some QueryExpression<Double>) {}
+
+@available(iOS 26.0, macOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
+private func requireTwoDimensions<V: VectorBytesRepresentable>(
+  _ expression: some QueryExpression<V>
+) -> QueryFragment where V.Dimensions == VectorDimensions<2> {
+  expression.queryFragment
+}

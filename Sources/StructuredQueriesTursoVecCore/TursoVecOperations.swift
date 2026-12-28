@@ -429,3 +429,118 @@ extension TursoVecOperations {
     TursoVec.distanceHamming(self.base, to: vector)
   }
 }
+
+// MARK: - Utilities
+
+extension TursoVecOperations {
+  /// Extracts this vector as a JSON array string with `vector_extract`.
+  ///
+  /// ```swift
+  /// let json = TursoVec.vector32("[1,2,3]").turso.extract()
+  /// // vector_extract(vector32(?))
+  /// ```
+  public func extract() -> some QueryExpression<String> {
+    TursoVec.extract(self.base)
+  }
+
+  /// Extracts dimensions from the zero-based start index through the exclusive end index.
+  /// Returns a variable-size representation so the output dimension count can change.
+  ///
+  /// ```swift
+  /// let prefix = TursoVec.vector32("[0.1,0.2,0.3]").turso.slice(from: 0, to: 2)
+  /// // vector_slice(vector32(?), ?, ?)
+  /// ```
+  public func slice(
+    from start: some QueryExpression<Int>,
+    to end: some QueryExpression<Int>
+  ) -> some QueryExpression<[Float].VectorBytesRepresentation>
+  where Base.QueryValue.Encoding: TursoFloat32Encoding {
+    TursoVec.slice(self.base, from: start, to: end)
+  }
+
+  /// Extracts dimensions from the zero-based start index through the exclusive end index.
+  /// Decodes with the requested matching representation, including fixed-dimension validation.
+  ///
+  /// ```swift
+  /// let vector = TursoVec.vector32("[0.1,0.2,0.3]")
+  /// let prefix = vector.turso.slice(from: 0, to: 2, as: EmbeddingVector<2>.self)
+  /// // vector_slice(vector32(?), ?, ?)
+  /// ```
+  public func slice<T: VectorBytesRepresentable & QueryBindable>(
+    from start: some QueryExpression<Int>,
+    to end: some QueryExpression<Int>,
+    as result: T.Type
+  ) -> some QueryExpression<T>
+  where Base.QueryValue.Encoding: TursoFloat32Encoding, T.Encoding == Base.QueryValue.Encoding {
+    TursoVec.slice(self.base, from: start, to: end, as: result)
+  }
+
+  /// Extracts dimensions from the zero-based start index through the exclusive end index.
+  /// Returns a variable-size representation so the output dimension count can change.
+  ///
+  /// ```swift
+  /// let prefix = TursoVec.vector64("[0.1,0.2,0.3]").turso.slice(from: 0, to: 2)
+  /// // vector_slice(vector64(?), ?, ?)
+  /// ```
+  public func slice(
+    from start: some QueryExpression<Int>,
+    to end: some QueryExpression<Int>
+  ) -> some QueryExpression<[Double].TursoFloat64BytesRepresentation>
+  where Base.QueryValue.Encoding: TursoFloat64Encoding {
+    TursoVec.slice(self.base, from: start, to: end)
+  }
+
+  /// Extracts dimensions from the zero-based start index through the exclusive end index.
+  /// Decodes with the requested matching representation, including fixed-dimension validation.
+  ///
+  /// ```swift
+  /// let vector = TursoVec.vector64("[0.1,0.2,0.3]")
+  /// let prefix = vector.turso.slice(
+  ///   from: 0,
+  ///   to: 2,
+  ///   as: EmbeddingVector64<2>.TursoFloat64BytesRepresentation.self
+  /// )
+  /// // vector_slice(vector64(?), ?, ?)
+  /// ```
+  public func slice<T: VectorBytesRepresentable & QueryBindable>(
+    from start: some QueryExpression<Int>,
+    to end: some QueryExpression<Int>,
+    as result: T.Type
+  ) -> some QueryExpression<T>
+  where Base.QueryValue.Encoding: TursoFloat64Encoding, T.Encoding == Base.QueryValue.Encoding {
+    TursoVec.slice(self.base, from: start, to: end, as: result)
+  }
+
+  /// Extracts dimensions from the zero-based start index through the exclusive end index.
+  /// Returns a variable-size representation so the output dimension count can change.
+  ///
+  /// ```swift
+  /// let prefix = TursoVec.vector32Sparse("[0.1,0.2,0.3]").turso.slice(from: 0, to: 2)
+  /// // vector_slice(vector32_sparse(?), ?, ?)
+  /// ```
+  public func slice(
+    from start: some QueryExpression<Int>,
+    to end: some QueryExpression<Int>
+  ) -> some QueryExpression<TursoSparseFloat32Vector>
+  where Base.QueryValue.Encoding: TursoSparseFloat32Encoding {
+    TursoVec.slice(self.base, from: start, to: end)
+  }
+
+  /// Extracts dimensions from the zero-based start index through the exclusive end index.
+  /// Decodes with the requested matching representation, including fixed-dimension validation.
+  ///
+  /// ```swift
+  /// let vector = TursoVec.vector32Sparse("[0.1,0.2,0.3]")
+  /// let prefix = vector.turso.slice(from: 0, to: 2, as: FixedTursoSparseFloat32Vector<2>.self)
+  /// // vector_slice(vector32_sparse(?), ?, ?)
+  /// ```
+  public func slice<T: VectorBytesRepresentable & QueryBindable>(
+    from start: some QueryExpression<Int>,
+    to end: some QueryExpression<Int>,
+    as result: T.Type
+  ) -> some QueryExpression<T>
+  where Base.QueryValue.Encoding: TursoSparseFloat32Encoding, T.Encoding == Base.QueryValue.Encoding
+  {
+    TursoVec.slice(self.base, from: start, to: end, as: result)
+  }
+}
