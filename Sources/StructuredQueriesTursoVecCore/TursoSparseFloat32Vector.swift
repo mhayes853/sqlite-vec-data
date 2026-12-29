@@ -49,7 +49,8 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
   /// let dense = vector.denseValues() // [0, 0, 1.5, 0, 0, 2.5]; omitted components become zero.
   /// ```
   public init(compressing values: [Float]) throws {
-    try self.init(compressing: values.span)
+    let slice = values[...]
+    try self.init(compressing: slice.span)
   }
 
   init(compressing values: Span<Float>) throws {
@@ -158,9 +159,10 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
         reason: "Sparse dimension count \(dimensionWord) does not fit in Int."
       )
     }
-    let words = bytes.span.extracting(first: entries * 8)
-    let values = [Float](tursoWords: words.extracting(first: entries * 4))
-    let indices = [UInt32](tursoWords: words.extracting(last: entries * 4))
+    let valueBytes = bytes[..<(entries * 4)]
+    let indexBytes = bytes[(entries * 4)..<(entries * 8)]
+    let values = [Float](tursoWords: valueBytes.span)
+    let indices = [UInt32](tursoWords: indexBytes.span)
     do {
       try self.init(dimensions: dimensions, indices: indices, values: values)
     } catch {

@@ -56,7 +56,8 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   /// let reconstructed = vector.decodedValues() // [0, 128, 255]: quantization is lossy.
   /// ```
   public init(quantizing values: [Float]) throws {
-    try self.init(quantizing: values.span)
+    let slice = values[...]
+    try self.init(quantizing: slice.span)
   }
 
   init(quantizing values: Span<Float>) throws {
@@ -73,7 +74,8 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   /// let reconstructed = vector.decodedValues() // [21, 41, 61]; the supplied codes are preserved.
   /// ```
   public init(codes: [UInt8], scale: Float, shift: Float) throws {
-    try validateQuantized8Vector(codes: codes.span, scale: scale, shift: shift)
+    let slice = codes[...]
+    try validateQuantized8Vector(codes: slice.span, scale: scale, shift: shift)
     self.codes = codes
     self.scale = scale
     self.shift = shift
@@ -86,7 +88,8 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   /// let reconstructed = vector.decodedValues() // [21, 41, 61]; allocates a dense Float array.
   /// ```
   public func decodedValues() -> [Float] {
-    decodeQuantized8Codes(self.codes.span, scale: self.scale, shift: self.shift)
+    let slice = self.codes[...]
+    return decodeQuantized8Codes(slice.span, scale: self.scale, shift: self.shift)
   }
 
   /// The serialized blob, including any metadata required by this encoding.
@@ -97,7 +100,8 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   /// let formatTag = payload.last // 4: Turso's affine UInt8 format, including scale and shift.
   /// ```
   public var vectorBytes: [UInt8] {
-    encodeQuantized8Vector(codes: self.codes.span, scale: self.scale, shift: self.shift)
+    let slice = self.codes[...]
+    return encodeQuantized8Vector(codes: slice.span, scale: self.scale, shift: self.shift)
   }
 
   /// Compares the vector components for equality.
@@ -168,9 +172,10 @@ extension Quantized8Payload {
       scale: Float(bitPattern: bytes.tursoWord(at: alignedCount)),
       shift: Float(bitPattern: bytes.tursoWord(at: alignedCount + 4))
     )
+    let codes = bytes[..<self.count]
     do {
       try validateQuantized8Vector(
-        codes: bytes.span.extracting(first: self.count),
+        codes: codes.span,
         scale: self.scale,
         shift: self.shift
       )
