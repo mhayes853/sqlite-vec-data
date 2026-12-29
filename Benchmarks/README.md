@@ -99,3 +99,33 @@ ran on the same logical CPU, alternating which ran first in each pair.
 ```sh
 swift package --package-path Benchmarks benchmark run --filter '.* binary decode' --time-units nanoseconds
 ```
+
+### Fixed-size vectors, packing, and quantization
+
+These results compare `cb3c4ed` and `d0b5d3f` on the same machine, both running the current suite.
+Each value is the median of three run medians. Both builds of an operation ran on the same CPU core,
+with the order reversed for the second pair. Allocation counts did not change.
+
+| Operation | Before | After | Speedup |
+| --- | ---: | ---: | ---: |
+| Fixed binary pack | 53,477 ns | 234 ns | 229x |
+| Fixed binary quantize | 49,840 ns | 690 ns | 72x |
+| Fixed Turso quantized decode | 8,839 ns | 455 ns | 19x |
+| Fixed Float32 equality | 4,114 ns | 242 ns | 17x |
+| Turso quantized decode | 1,783 ns | 163 ns | 11x |
+| Fixed binary Hamming distance | 231 ns | 22 ns | 11x |
+| Turso quantize | 10,658 ns | 1,521 ns | 7.0x |
+| Fixed SQLiteVec Int8 decode | 2,335 ns | 338 ns | 6.9x |
+| Turso dequantize | 1,867 ns | 324 ns | 5.8x |
+| SQLiteVec binary encode | 940 ns | 222 ns | 4.2x |
+| Turso sparse decode | 969 ns | 282 ns | 3.4x |
+| Turso sparse equality | 330 ns | 101 ns | 3.3x |
+| Fixed Float32 decode | 2,288 ns | 722 ns | 3.2x |
+| Fixed Float32 hash | 14,172 ns | 5,210 ns | 2.7x |
+| Turso sparse hash | 1,359 ns | 684 ns | 2.0x |
+| Turso binary encode | 372 ns | 230 ns | 1.6x |
+
+Turso sparse compression (1,332 ns before, 1,497 ns after) and Float32 decoding (282 ns before,
+302 ns after) served as controls. Their library code compiles to the same instructions in both
+builds, so treat differences of up to about 12% as code placement rather than a change in the
+library.
