@@ -83,11 +83,8 @@ extension VectorScalar {
     return byteCount / size
   }
 
-  // Called with an empty buffer sized for the validated number of components.
   static func decodeVector(_ bytes: [UInt8], into output: inout OutputSpan<Self>) {
     if Self.hasNativeVectorLayout {
-      // All bit patterns are valid for these scalars. Copying avoids alignment requirements
-      // on the incoming byte buffer and initializes the entire destination in one pass.
       output.withUnsafeMutableBufferPointer { buffer, initializedCount in
         UnsafeMutableRawBufferPointer(buffer).copyBytes(from: bytes)
         initializedCount = bytes.count / MemoryLayout<Self>.stride
@@ -113,8 +110,6 @@ extension VectorScalar {
   }
 }
 
-// Only these built-in IEEE types store exactly their bit pattern, without padding.
-// Custom scalars always go through their bitPattern and init(bitPattern:) witnesses.
 private protocol NativeVectorScalar: BitwiseCopyable {}
 
 // NB: The standard library does not provide Float16 on Intel macOS or Mac Catalyst.

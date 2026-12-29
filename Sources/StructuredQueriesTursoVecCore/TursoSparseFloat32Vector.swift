@@ -59,7 +59,6 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
         reason: "Sparse dimensions must fit in UInt32."
       )
     }
-    // The validated dimension bounds the count, so the compiler can vectorize this sum.
     var nonzeroCount = UInt32.zero
     for index in values.indices where !values[index].isZero {
       nonzeroCount &+= 1
@@ -199,7 +198,6 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
 }
 
 private func isStrictlyIncreasing(_ indices: [UInt32]) -> Bool {
-  // Checking every pair, rather than stopping at the first violation, lets the compiler vectorize.
   indices.withUnsafeBufferPointer { indices in
     guard indices.count > 1 else { return true }
     var violations = UInt32.zero
@@ -215,8 +213,6 @@ extension Array where Element == Float {
     guard self.count == other.count else { return false }
     return self.withUnsafeBufferPointer { lhs in
       other.withUnsafeBufferPointer { rhs in
-        // Accumulating every difference, rather than stopping at the first, lets the compiler
-        // vectorize.
         var differences = UInt32.zero
         for index in 0..<lhs.count {
           differences |= lhs[index].bitPattern ^ rhs[index].bitPattern

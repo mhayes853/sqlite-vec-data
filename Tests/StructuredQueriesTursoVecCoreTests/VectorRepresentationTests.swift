@@ -316,7 +316,6 @@ struct `Vector Representation tests` {
   func `Quantization Matches The Scalar Definition At Every Length`(count: Int) throws {
     // https://github.com/tursodatabase/turso/blob/fc98dacd13a047feb7389f3abd67c4a4f0d0edc4/core/vector/operations/convert.rs
     var generator = SplitMix64(state: UInt64(count))
-    // The subnormal range rounds its scale so coarsely that quotients exceed 255.
     for magnitude in [Float(1), 1e-3, 1e30, Float(bitPattern: 191)] {
       let values = (0..<count).map { _ in Float.random(in: -1...1, using: &generator) * magnitude }
       let shift = values.min() ?? 0

@@ -1,4 +1,3 @@
-// Turso stores sparse indices, dimensions, and Float32 bit patterns as little-endian words.
 extension Array where Element == UInt8 {
   mutating func appendTursoWord(_ bits: UInt32) {
     self.append(UInt8(truncatingIfNeeded: bits))

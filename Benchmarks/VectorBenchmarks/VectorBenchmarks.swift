@@ -37,7 +37,6 @@ private func registerBenchmarks() throws {
   )
   try registerCodec("Turso sparse", sparse)
   try registerCodec("Turso quantized", TursoQuantized8Vector(quantizing: values))
-  // A final partial byte exercises Turso's padding and logical dimension metadata.
   try registerCodec(
     "Turso binary",
     [Bool].TursoBinaryBytesRepresentation(queryOutput: bits + [true])

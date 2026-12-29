@@ -51,7 +51,6 @@ struct `VectorScalar tests` {
   @Test
   @available(iOS 26.0, macOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
   func `Fixed Vectors Retain Copied Reference Backed Elements`() throws {
-    // Strings need a real copy of each element, not only its bytes.
     var words = (0..<3).map { "a string too long for inline storage \($0)" }
     let vector = try FixedEmbeddingVector<3, String>(validating: words)
     words.removeAll()

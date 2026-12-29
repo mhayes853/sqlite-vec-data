@@ -201,7 +201,6 @@ extension FixedEmbeddingVector where Scalar == Int8 {
 
 extension OutputSpan where Element == Int8 {
   fileprivate mutating func initializeInt8Codes(from bytes: [UInt8]) {
-    // Each byte initializes exactly one signed code with the same bit pattern.
     self.withUnsafeMutableBufferPointer { buffer, initializedCount in
       UnsafeMutableRawBufferPointer(buffer).copyBytes(from: bytes)
       initializedCount = bytes.count

@@ -142,7 +142,6 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   }
 }
 
-/// The validated metadata of a serialized vector whose codes are its first `count` bytes.
 struct Quantized8Payload: Hashable, Sendable {
   let count: Int
   let scale: Float
@@ -195,8 +194,6 @@ extension QuantizationRange {
       let seed = values.isEmpty ? Float.zero : values[0]
       var minimums = SIMD8<Float>(repeating: seed)
       var maximums = minimums
-      // NaN never compares as less or greater, so it needs its own check. Infinities end up in
-      // the minimum or maximum.
       var unordered = SIMD8<UInt32>.zero
       for index in 0..<vectorCount {
         let components = bytes.loadUnaligned(
@@ -224,7 +221,6 @@ extension QuantizationRange {
         reason: "Quantization input values must be finite."
       )
     }
-    // Turso keeps the first minimum it finds. Only the sign of a zero can tell equal values apart.
     let shift = minimum == 0 ? values.firstZero : minimum
     let scale = maximum > minimum ? (maximum - minimum) / 255 : 0
     guard scale.isFinite else {
@@ -250,16 +246,10 @@ extension QuantizationRange {
     }
   }
 
-  /// Rounds half up to the nearest code.
-  ///
-  /// Every step is branch-free arithmetic so that the compiler can vectorize the loop above, unlike
-  /// `rounded(_:)`, which can call into the C library, and checked integer conversions.
   @inline(__always)
   private func code(for value: Float) -> UInt8 {
-    // The shift is the minimum, so the quotient is never negative.
     let quotient = (value - self.shift) / self.scale + 0.5
     let limited = quotient < 255 ? quotient : 255
-    // Adding 2^23 leaves the nearest integer in the low bits. Step down when that rounded up.
     let biased = limited + 0x1p23
     let nearest = UInt8(truncatingIfNeeded: biased.bitPattern)
     return biased - 0x1p23 > limited ? nearest &- 1 : nearest
@@ -302,8 +292,6 @@ func decodeQuantized8Codes(_ codes: Span<UInt8>, scale: Float, shift: Float) -> 
 }
 
 func validateQuantized8Vector(codes: Span<UInt8>, scale: Float, shift: Float) throws {
-  // A nonnegative scale reconstructs values in code order, so the largest code decides whether
-  // they are all finite. It only has to be found when the full code range would overflow.
   let isFinite = { (code: UInt8) in (Float(code) * scale + shift).isFinite }
   guard scale.isFinite, scale >= 0, shift.isFinite,
     isFinite(.max) || codes.indices.allSatisfy({ isFinite(codes[$0]) })
