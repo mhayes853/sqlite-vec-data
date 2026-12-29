@@ -18,6 +18,7 @@ let benchmarks: @Sendable () -> Void = {
 
 private func registerBenchmarks() throws {
   let values = (0..<1536).map { Float($0 % 257 - 128) / 128 }
+  let bits = values.map { $0 > 0 }
   let codes = values.indices.map { Int8(truncatingIfNeeded: $0) }
   let sparseValues = values.indices.map { $0.isMultiple(of: 8) ? Float($0 + 1) : 0 }
   let sparse = try TursoSparseFloat32Vector(compressing: sparseValues)
@@ -29,12 +30,13 @@ private func registerBenchmarks() throws {
     try registerCodec("Float16", values.map(Float16.init))
   #endif
   try registerCodec("SQLiteVec Int8", [Int8].Int8BytesRepresentation(queryOutput: codes))
+  try registerCodec("SQLiteVec binary", [Bool].PackedBitsRepresentation(queryOutput: bits))
   try registerCodec("Turso sparse", sparse)
   try registerCodec("Turso quantized", TursoQuantized8Vector(quantizing: values))
   // A final partial byte exercises Turso's padding and logical dimension metadata.
   try registerCodec(
     "Turso binary",
-    [Bool].TursoBinaryBytesRepresentation(queryOutput: values.map { $0 > 0 } + [true])
+    [Bool].TursoBinaryBytesRepresentation(queryOutput: bits + [true])
   )
 
   Benchmark("Turso sparse compress") { benchmark in
