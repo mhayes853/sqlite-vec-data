@@ -59,5 +59,18 @@ as approximate and use a fresh local baseline for regression checks.
 | Turso quantized decode | 9.11 µs | 3.69 µs | 11 | 1 |
 | Turso binary encode | 2.44 µs | 3.43 µs | 2 | 1 |
 
-Sparse compression grew two arrays as it found nonzero entries, increasing allocation
-count for this input. Binary encoding saved one allocation but took longer in this run.
+### Turso follow-up
+
+Sparse compression now counts nonzero entries before allocating storage. Binary encoding
+packs eight components at a time. These results compare `22e3ebb` and `a484003` on the same
+machine using three paired runs with alternating run order. Each value is the median of
+the three per-run medians. Machine load varied, so compare times within each table.
+
+| Operation | Time before | Time after | Allocations before | Allocations after |
+| --- | ---: | ---: | ---: | ---: |
+| Turso sparse compress | 10.445 µs | 5.329 µs | 14 | 2 |
+| Turso binary encode | 8.413 µs | 1.447 µs | 1 | 1 |
+
+```sh
+swift package --package-path Benchmarks benchmark run --filter 'Turso (sparse compress|binary encode)' --time-units nanoseconds
+```
