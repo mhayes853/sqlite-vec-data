@@ -162,6 +162,12 @@ extension InlineArray: VectorBytesRepresentable where Element: VectorScalar {
     guard count == Self.count else {
       throw VectorDecodingError.dimensionMismatch(expected: Self.count, actual: count)
     }
-    self.init(initializingWith: { Element.decodeVector(vectorBytes, into: &$0) })
+    if Element.hasNativeVectorLayout,
+      let copy = vectorBytes.withUnsafeBytes({ Self(copyingLayoutOf: $0) })
+    {
+      self = copy
+    } else {
+      self.init(initializingWith: { Element.decodeVector(vectorBytes, into: &$0) })
+    }
   }
 }

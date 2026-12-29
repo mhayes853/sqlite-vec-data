@@ -187,8 +187,7 @@ extension InlineArray where Element: VectorScalar {
     /// let equal = left == right // true: signed zeros compare equally.
     /// ```
     public static func == (lhs: Self, rhs: Self) -> Bool {
-      (0..<InlineArray<count, Element>.count)
-        .allSatisfy { lhs.queryOutput[$0] == rhs.queryOutput[$0] }
+      spansAreEqual(lhs.queryOutput.span, rhs.queryOutput.span)
     }
 
     /// Hashes the vector components.
@@ -200,10 +199,7 @@ extension InlineArray where Element: VectorScalar {
     /// let uniqueCount = Set([vector, duplicate]).count // 1
     /// ```
     public func hash(into hasher: inout Hasher) {
-      hasher.combine(InlineArray<count, Element>.count)
-      for index in 0..<InlineArray<count, Element>.count {
-        hasher.combine(self.queryOutput[index])
-      }
+      hashSpan(self.queryOutput.span, into: &hasher)
     }
   }
 }

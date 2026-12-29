@@ -30,6 +30,35 @@ struct `VectorScalar tests` {
     }
   }
 
+  @Test(arguments: 0..<35)
+  @available(iOS 26.0, macOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
+  func `Fixed Equality Detects A Difference In Any Component`(index: Int) throws {
+    let values = (0..<35).map(Float.init)
+    var changed = values
+    changed[index] = -1
+    let vector = try EmbeddingVector<35>(validating: values)
+    let copy = try EmbeddingVector<35>(vectorBytes: vector.vectorBytes)
+    expectNoDifference(copy == vector, true)
+    expectNoDifference(copy.hashValue, vector.hashValue)
+    expectNoDifference(try EmbeddingVector<35>(validating: changed) == vector, false)
+
+    var unordered = vector
+    unordered[index] = .nan
+    let sameUnordered = unordered
+    expectNoDifference(unordered == sameUnordered, false)
+  }
+
+  @Test
+  @available(iOS 26.0, macOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
+  func `Fixed Vectors Retain Copied Reference Backed Elements`() throws {
+    // Strings need a real copy of each element, not only its bytes.
+    var words = (0..<3).map { "a string too long for inline storage \($0)" }
+    let vector = try FixedEmbeddingVector<3, String>(validating: words)
+    words.removeAll()
+    expectNoDifference(vector[2], "a string too long for inline storage 2")
+    expectNoDifference(Array(try FixedEmbeddingVector<0, String>(validating: [])), [String]())
+  }
+
   @Test
   func `Preserves IEEE Bits In Raw Payloads`() throws {
     // Independent little-endian fixtures include signed zero, subnormals, infinities, and NaNs.

@@ -111,7 +111,7 @@ extension FixedEmbeddingVector: Equatable {
   /// let equal = left == right // true: floating-point equality treats signed zeros equally.
   /// ```
   public static func == (lhs: Self, rhs: Self) -> Bool {
-    (0..<Self.count).allSatisfy { lhs.array[$0] == rhs.array[$0] }
+    spansAreEqual(lhs.array.span, rhs.array.span)
   }
 }
 
@@ -127,10 +127,7 @@ extension FixedEmbeddingVector: Hashable {
   /// let uniqueCount = unique.count // 1
   /// ```
   public func hash(into hasher: inout Hasher) {
-    hasher.combine(Self.count)
-    for element in self {
-      hasher.combine(element)
-    }
+    hashSpan(self.array.span, into: &hasher)
   }
 }
 
@@ -339,7 +336,7 @@ extension FixedEmbeddingVector {
         actual: vectorElements.count
       )
     }
-    self.init { vectorElements[$0] }
+    self.init([count of Scalar](copying: vectorElements))
   }
 }
 

@@ -186,11 +186,15 @@ extension FixedEmbeddingVector where Scalar == Int8 {
           actual: vectorBytes.count
         )
       }
-      self.init(
-        queryOutput: FixedEmbeddingVector<count, Int8>(initializingWith: {
-          $0.initializeInt8Codes(from: vectorBytes)
-        })
-      )
+      if let codes = vectorBytes.withUnsafeBytes({ [count of Int8](copyingLayoutOf: $0) }) {
+        self.init(queryOutput: FixedEmbeddingVector<count, Int8>(codes))
+      } else {
+        self.init(
+          queryOutput: FixedEmbeddingVector<count, Int8>(initializingWith: {
+            $0.initializeInt8Codes(from: vectorBytes)
+          })
+        )
+      }
     }
   }
 }

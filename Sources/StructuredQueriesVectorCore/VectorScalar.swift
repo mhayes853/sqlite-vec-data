@@ -104,7 +104,7 @@ extension VectorScalar {
     }
   }
 
-  private static var hasNativeVectorLayout: Bool {
+  static var hasNativeVectorLayout: Bool {
     #if _endian(little)
       Self.self is any NativeVectorScalar.Type
     #else
