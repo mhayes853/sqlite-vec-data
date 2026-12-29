@@ -31,6 +31,10 @@ private func registerBenchmarks() throws {
   #endif
   try registerCodec("SQLiteVec Int8", [Int8].Int8BytesRepresentation(queryOutput: codes))
   try registerCodec("SQLiteVec binary", [Bool].PackedBitsRepresentation(queryOutput: bits))
+  try registerCodec(
+    "Turso Float64",
+    [Double].TursoFloat64BytesRepresentation(queryOutput: values.map(Double.init))
+  )
   try registerCodec("Turso sparse", sparse)
   try registerCodec("Turso quantized", TursoQuantized8Vector(quantizing: values))
   // A final partial byte exercises Turso's padding and logical dimension metadata.
@@ -60,6 +64,18 @@ private func registerBenchmarks() throws {
     }
   }
 
+  let quantized = try TursoQuantized8Vector(quantizing: values)
+  Benchmark("Turso dequantize") { benchmark in
+    for _ in benchmark.scaledIterations {
+      blackHole(quantized.decodedValues())
+    }
+  }
+  Benchmark("Turso sparse decompress") { benchmark in
+    for _ in benchmark.scaledIterations {
+      blackHole(sparse.denseValues())
+    }
+  }
+
   if #available(macOS 26, *) {
     let fixed = try EmbeddingVector<1536>(validating: values)
     let fixedCodes = try FixedEmbeddingVector<1536, Int8>(validating: codes)
@@ -69,6 +85,48 @@ private func registerBenchmarks() throws {
       FixedEmbeddingVector<1536, Int8>.Int8BytesRepresentation(queryOutput: fixedCodes)
     )
     try registerCodec("Fixed Turso quantized", fixed.quantized8())
+    let binary = BinaryEmbeddingVector<1536>(quantizing: fixed)
+    try registerCodec(
+      "Fixed Turso binary",
+      BinaryEmbeddingVector<1536>.TursoBinaryBytesRepresentation(queryOutput: binary)
+    )
+    registerFixedOperations(fixed, binary: binary, bits: bits)
+  }
+}
+
+@available(macOS 26, *)
+private func registerFixedOperations(
+  _ vector: EmbeddingVector<1536>,
+  binary: BinaryEmbeddingVector<1536>,
+  bits: [Bool]
+) {
+  let duplicate = vector
+  let inverted = BinaryEmbeddingVector<1536> { !binary[$0] }
+
+  Benchmark("Fixed Float32 equality") { benchmark in
+    for _ in benchmark.scaledIterations {
+      blackHole(vector == duplicate)
+    }
+  }
+  Benchmark("Fixed Float32 hash") { benchmark in
+    for _ in benchmark.scaledIterations {
+      blackHole(vector.hashValue)
+    }
+  }
+  Benchmark("Fixed binary quantize") { benchmark in
+    for _ in benchmark.scaledIterations {
+      blackHole(BinaryEmbeddingVector<1536>(quantizing: vector))
+    }
+  }
+  Benchmark("Fixed binary pack") { benchmark in
+    for _ in benchmark.scaledIterations {
+      blackHole(try BinaryEmbeddingVector<1536>(validating: bits))
+    }
+  }
+  Benchmark("Fixed binary Hamming distance") { benchmark in
+    for _ in benchmark.scaledIterations {
+      blackHole(binary.hammingDistance(to: inverted))
+    }
   }
 }
 
