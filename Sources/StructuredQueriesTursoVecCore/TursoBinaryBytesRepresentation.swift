@@ -194,19 +194,28 @@ extension BinaryEmbeddingVector {
 /// a nonpositive component (represented by -1). Unlike SQLiteVec's packed bits, this encoding
 /// preserves dimension counts that are not multiples of eight.
 private func encodeTursoBitsVector(_ elements: [Bool]) -> [UInt8] {
-  let byteCount = (elements.count + 7) / 8
-  let payload = (0..<byteCount)
-    .map { byteIndex in
-      (0..<8)
-        .reduce(UInt8.zero) { bits, bit in
-          let index = byteIndex * 8 + bit
-          return bits | (index < elements.count && elements[index] ? UInt8(1) << bit : 0)
-        }
-    }
+  func packedByte(at offset: Int, count: Int) -> UInt8 {
+    (0..<count)
+      .reduce(UInt8.zero) {
+        $0 | (elements[offset + $1] ? UInt8(1) << $1 : 0)
+      }
+  }
+
+  let fullBytes = elements.count / 8
+  var payload = [UInt8]()
+  // Leave room for a partial byte, padding, the trailing bit count, and the type tag.
+  payload.reserveCapacity(fullBytes + 4)
+  for byte in 0..<fullBytes {
+    payload.append(packedByte(at: byte * 8, count: 8))
+  }
+  let remainder = elements.count % 8
+  if remainder != 0 {
+    payload.append(packedByte(at: fullBytes * 8, count: remainder))
+  }
   return encodeTursoBitsPayload(payload, dimensions: elements.count)
 }
 
-private func encodeTursoBitsPayload(_ payload: [UInt8], dimensions: Int) -> [UInt8] {
+private func encodeTursoBitsPayload(_ payload: consuming [UInt8], dimensions: Int) -> [UInt8] {
   let padding = payload.count.isMultiple(of: 2) ? 1 : 0
   let trailingBits = (payload.count + padding + 1) * 8 - dimensions
   var bytes = payload
