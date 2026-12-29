@@ -49,18 +49,26 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
   /// let dense = vector.denseValues() // [0, 0, 1.5, 0, 0, 2.5]; omitted components become zero.
   /// ```
   public init(compressing values: [Float]) throws {
+    try self.init(compressing: values.span)
+  }
+
+  init(compressing values: Span<Float>) throws {
     guard UInt32(exactly: values.count) != nil else {
       throw TursoVectorError(
         code: .invalidSparseComponents,
         reason: "Sparse dimensions must fit in UInt32."
       )
     }
-    let entries = values.enumerated().filter { $0.element != 0 }
-    try self.init(
-      dimensions: values.count,
-      indices: entries.map { UInt32($0.offset) },
-      values: entries.map(\.element)
-    )
+    var indices = [UInt32]()
+    var nonzeroValues = [Float]()
+    for index in values.indices where values[index] != 0 {
+      indices.append(UInt32(index))
+      nonzeroValues.append(values[index])
+    }
+    // Traversing the input in order already guarantees valid, increasing indices.
+    self.dimensions = values.count
+    self.indices = indices
+    self.values = nonzeroValues
   }
 
   /// Creates a vector from sorted, unique, in-range indices and matching values.
@@ -111,8 +119,18 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
   /// let byteCount = vector.vectorBytes.count // 21: two entries plus dimensions and the type byte.
   /// ```
   public var vectorBytes: [UInt8] {
-    Float.encodeVector(self.values) + self.indices.flatMap { sparseWordBytes($0) }
-      + sparseWordBytes(UInt32(self.dimensions)) + [9]
+    var bytes = [UInt8]()
+    bytes.reserveCapacity(self.values.count * 8 + 5)
+    #if _endian(little)
+      self.values.withUnsafeBytes { bytes.append(contentsOf: $0) }
+      self.indices.withUnsafeBytes { bytes.append(contentsOf: $0) }
+    #else
+      for value in self.values { bytes.appendTursoWord(value.bitPattern) }
+      for index in self.indices { bytes.appendTursoWord(index) }
+    #endif
+    bytes.appendTursoWord(UInt32(self.dimensions))
+    bytes.append(9)
+    return bytes
   }
 
   /// Decodes a sparse blob, validating its metadata, indices, and values.
@@ -133,21 +151,16 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
       )
     }
     let entries = (bytes.count - 5) / 8
-    let words = try decodeSparseWords(
-      Array(bytes[(entries * 4)..<bytes.count - 1])
-    )
-    guard let dimensions = Int(exactly: words[entries]) else {
+    let dimensionWord = bytes.tursoWord(at: bytes.count - 5)
+    guard let dimensions = Int(exactly: dimensionWord) else {
       throw VectorDecodingError.invalidBytes(
-        reason: "Sparse dimension count \(words[entries]) does not fit in Int."
+        reason: "Sparse dimension count \(dimensionWord) does not fit in Int."
       )
     }
-    let values = try Float.decodeVector(Array(bytes.prefix(entries * 4)))
+    let values = (0..<entries).map { Float(bitPattern: bytes.tursoWord(at: $0 * 4)) }
+    let indices = (0..<entries).map { bytes.tursoWord(at: (entries + $0) * 4) }
     do {
-      try self.init(
-        dimensions: dimensions,
-        indices: Array(words.prefix(entries)),
-        values: values
-      )
+      try self.init(dimensions: dimensions, indices: indices, values: values)
     } catch {
       throw VectorDecodingError.invalidBytes(
         reason: "Invalid Turso sparse Float32 components: \(error)"
@@ -164,7 +177,7 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
   /// ```
   public static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.dimensions == rhs.dimensions && lhs.indices == rhs.indices
-      && lhs.values.map(\.bitPattern) == rhs.values.map(\.bitPattern)
+      && lhs.values.elementsEqual(rhs.values) { $0.bitPattern == $1.bitPattern }
   }
 
   /// Hashes the vector components.
@@ -177,22 +190,6 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
   public func hash(into hasher: inout Hasher) {
     hasher.combine(self.dimensions)
     hasher.combine(self.indices)
-    hasher.combine(self.values.map(\.bitPattern))
+    for value in self.values { hasher.combine(value.bitPattern) }
   }
-}
-
-private func sparseWordBytes(_ bits: UInt32) -> [UInt8] {
-  (0..<4).map { UInt8(truncatingIfNeeded: bits >> ($0 * 8)) }
-}
-
-private func decodeSparseWords(_ bytes: [UInt8]) throws -> [UInt32] {
-  guard bytes.count.isMultiple(of: 4) else {
-    throw VectorDecodingError.invalidBytes(
-      reason: "Expected a multiple of 4 bytes for sparse words, found \(bytes.count)."
-    )
-  }
-  return stride(from: 0, to: bytes.count, by: 4)
-    .map { offset in
-      (0..<4).reduce(UInt32.zero) { $0 | (UInt32(bytes[offset + $1]) << ($1 * 8)) }
-    }
 }

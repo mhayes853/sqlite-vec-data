@@ -53,7 +53,7 @@ public struct FixedTursoSparseFloat32Vector<let count: Int>:
   /// let dense = vector.denseValues() // [0, 0, 1.5, 0, 0, 2.5]; omitted components become zero.
   /// ```
   public init(compressing values: EmbeddingVector<count>) throws {
-    try self.init(validating: TursoSparseFloat32Vector(compressing: Array(values)))
+    try self.init(validating: TursoSparseFloat32Vector(compressing: values.array.span))
   }
 
   /// Creates a sparse vector from ascending indices and matching values.
