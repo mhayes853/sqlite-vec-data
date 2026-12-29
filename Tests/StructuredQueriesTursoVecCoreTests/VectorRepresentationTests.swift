@@ -291,6 +291,14 @@ struct `Vector Representation tests` {
   }
 
   @Test
+  func `Quantization Preserves The First Minimum And Signed Zero`() throws {
+    let vector = try TursoQuantized8Vector(quantizing: [255, -0.0, 0.0, 127.5])
+    expectNoDifference(vector.codes, [255, 0, 0, 128])
+    expectNoDifference(vector.shift.bitPattern, Float(-0.0).bitPattern)
+    expectNoDifference(try TursoQuantized8Vector(vectorBytes: vector.vectorBytes), vector)
+  }
+
+  @Test
   func `Quantizes Float8 With Scale Shift And Rounded Bytes`() throws {
     // https://docs.turso.tech/guides/vector-search#vector-types
     // https://github.com/tursodatabase/turso/blob/fc98dacd13a047feb7389f3abd67c4a4f0d0edc4/core/vector/operations/convert.rs

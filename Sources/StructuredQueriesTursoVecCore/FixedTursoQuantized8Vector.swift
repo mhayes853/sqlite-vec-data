@@ -59,7 +59,7 @@ public struct FixedTursoQuantized8Vector<let count: Int>:
   /// let reconstructed = vector.decodedValues() // [0, 128, 255]: quantization is lossy.
   /// ```
   public init(quantizing values: EmbeddingVector<count>) throws {
-    try self.init(validating: TursoQuantized8Vector(quantizing: Array(values)))
+    try self.init(validating: TursoQuantized8Vector(quantizing: values.array.span))
   }
 
   /// Preserves existing unsigned codes and validates their affine parameters.
@@ -69,13 +69,10 @@ public struct FixedTursoQuantized8Vector<let count: Int>:
   /// let reconstructed = vector.decodedValues() // [21, 41, 61]; the supplied codes are preserved.
   /// ```
   public init(codes: [count of UInt8], scale: Float, shift: Float) throws {
-    try self.init(
-      validating: TursoQuantized8Vector(
-        codes: (0..<Self.count).map { codes[$0] },
-        scale: scale,
-        shift: shift
-      )
-    )
+    try validateQuantized8Vector(codes: codes.span, scale: scale, shift: shift)
+    self.codes = codes
+    self.scale = scale
+    self.shift = shift
   }
 
   /// Decodes components, validating byte length and encoding metadata.
@@ -96,11 +93,7 @@ public struct FixedTursoQuantized8Vector<let count: Int>:
   /// let formatTag = payload.last // 4: Turso's affine UInt8 format, including scale and shift.
   /// ```
   public var vectorBytes: [UInt8] {
-    encodeQuantized8Vector(
-      codes: (0..<Self.count).map { self.codes[$0] },
-      scale: self.scale,
-      shift: self.shift
-    )
+    encodeQuantized8Vector(codes: self.codes.span, scale: self.scale, shift: self.shift)
   }
 
   /// Decodes a vector blob, validating its encoding and dimensions.
