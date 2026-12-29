@@ -160,6 +160,24 @@ struct `Vector Representation tests` {
   }
 
   @Test
+  func `Decodes Maximum Sparse Dimensions Only When They Fit In Int`() throws {
+    let bytes: [UInt8] = [0xff, 0xff, 0xff, 0xff, 9]
+    if let dimensions = Int(exactly: UInt32.max) {
+      let vector = try TursoSparseFloat32Vector(vectorBytes: bytes)
+      expectNoDifference(vector.dimensions, dimensions)
+      expectNoDifference(vector.vectorBytes, bytes)
+    } else {
+      #expect(
+        throws: VectorDecodingError.invalidBytes(
+          reason: "Sparse dimension count \(UInt32.max) does not fit in Int."
+        )
+      ) {
+        _ = try TursoSparseFloat32Vector(vectorBytes: bytes)
+      }
+    }
+  }
+
+  @Test
   func `Preserves Nonzero Sparse IEEE Bit Patterns`() throws {
     // https://github.com/tursodatabase/turso/blob/fc98dacd13a047feb7389f3abd67c4a4f0d0edc4/core/vector/operations/convert.rs#L19
     let bits: [UInt32] = [0, 1, 0, 0x7f80_0123]

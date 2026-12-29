@@ -136,10 +136,15 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
     let words = try decodeSparseWords(
       Array(bytes[(entries * 4)..<bytes.count - 1])
     )
+    guard let dimensions = Int(exactly: words[entries]) else {
+      throw VectorDecodingError.invalidBytes(
+        reason: "Sparse dimension count \(words[entries]) does not fit in Int."
+      )
+    }
     let values = try Float.decodeVector(Array(bytes.prefix(entries * 4)))
     do {
       try self.init(
-        dimensions: Int(words[entries]),
+        dimensions: dimensions,
         indices: Array(words.prefix(entries)),
         values: values
       )
