@@ -238,6 +238,11 @@ platforms:
 `CSQLiteVec` bundles [sqlite-vec v0.1.9](https://github.com/asg017/sqlite-vec/tree/e9f598abfa0c06b328d8fe5da9c3760cce74be10);
 see `Scripts/prepare-sqlite-vec.sh` for patching, updates, and AVX dispatch tests.
 
+## Benchmarks
+
+Run `swift package --package-path Benchmarks benchmark` to measure vector codecs.
+See the [benchmark guide](Benchmarks/README.md) for reference results and baseline comparisons.
+
 ## License
 
 [MIT](LICENSE)
