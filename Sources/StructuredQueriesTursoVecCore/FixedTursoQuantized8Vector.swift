@@ -82,7 +82,11 @@ public struct FixedTursoQuantized8Vector<let count: Int>:
   /// let reconstructed = vector.decodedValues() // [21, 41, 61]; returns an inline Float32 vector.
   /// ```
   public func decodedValues() -> EmbeddingVector<count> {
-    EmbeddingVector<count> { Float(self.codes[$0]) * self.scale + self.shift }
+    EmbeddingVector<count>(
+      [count of Float](
+        copying: decodeQuantized8Codes(self.codes.span, scale: self.scale, shift: self.shift)
+      )
+    )
   }
 
   /// The serialized blob, including any metadata required by this encoding.
@@ -117,7 +121,7 @@ public struct FixedTursoQuantized8Vector<let count: Int>:
   /// ```
   public static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.scale.bitPattern == rhs.scale.bitPattern && lhs.shift.bitPattern == rhs.shift.bitPattern
-      && (0..<Self.count).allSatisfy { lhs.codes[$0] == rhs.codes[$0] }
+      && spansAreEqual(lhs.codes.span, rhs.codes.span)
   }
 
   /// Hashes the vector components.
@@ -129,9 +133,7 @@ public struct FixedTursoQuantized8Vector<let count: Int>:
   /// ```
   public func hash(into hasher: inout Hasher) {
     hasher.combine(Self.count)
-    for index in 0..<Self.count {
-      hasher.combine(self.codes[index])
-    }
+    self.codes.span.withUnsafeBytes { hasher.combine(bytes: $0) }
     hasher.combine(self.scale.bitPattern)
     hasher.combine(self.shift.bitPattern)
   }
@@ -149,7 +151,7 @@ public struct FixedTursoQuantized8Vector<let count: Int>:
     guard vector.dimensions == Self.count else {
       throw VectorDecodingError.dimensionMismatch(expected: Self.count, actual: vector.dimensions)
     }
-    self.codes = [count of UInt8] { vector.codes[$0] }
+    self.codes = [count of UInt8](copying: vector.codes)
     self.scale = vector.scale
     self.shift = vector.shift
   }

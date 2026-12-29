@@ -312,6 +312,89 @@ struct `Vector Representation tests` {
     expectNoDifference(try TursoQuantized8Vector(vectorBytes: vector.vectorBytes), vector)
   }
 
+  @Test(arguments: Array(0...33) + [1_536, 1_537])
+  func `Quantization Matches The Scalar Definition At Every Length`(count: Int) throws {
+    // https://github.com/tursodatabase/turso/blob/fc98dacd13a047feb7389f3abd67c4a4f0d0edc4/core/vector/operations/convert.rs
+    var generator = SplitMix64(state: UInt64(count))
+    // The subnormal range rounds its scale so coarsely that quotients exceed 255.
+    for magnitude in [Float(1), 1e-3, 1e30, Float(bitPattern: 191)] {
+      let values = (0..<count).map { _ in Float.random(in: -1...1, using: &generator) * magnitude }
+      let shift = values.min() ?? 0
+      let scale = ((values.max() ?? 0) - shift) / 255
+      let codes = values.map { value in
+        scale == 0
+          ? UInt8.zero
+          : UInt8(max(0, min(255, ((value - shift) / scale + 0.5).rounded(.towardZero))))
+      }
+      let vector = try TursoQuantized8Vector(quantizing: values)
+      expectNoDifference(vector.codes, codes)
+      expectNoDifference(vector.scale.bitPattern, scale.bitPattern)
+      expectNoDifference(vector.shift.bitPattern, shift.bitPattern)
+      expectNoDifference(
+        vector.decodedValues().map(\.bitPattern),
+        codes.map { (Float($0) * scale + shift).bitPattern }
+      )
+    }
+  }
+
+  @Test
+  func `Quantization Rounds Values Next To Each Midpoint Like The Scalar Definition`() throws {
+    let midpoints: [Float] = (0..<255).map { Float($0) + 0.5 }
+    let neighbors = midpoints.flatMap { (value: Float) -> [Float] in
+      [value.nextDown, value, value.nextUp]
+    }
+    let values = [Float(0), 255] + neighbors
+    expectNoDifference(
+      try TursoQuantized8Vector(quantizing: values).codes,
+      values.map { UInt8(($0 + 0.5).rounded(.towardZero)) }
+    )
+  }
+
+  @Test(arguments: 0..<17)
+  func `Quantization Handles Signed Zeros And Nonfinite Values In Every Lane`(index: Int) throws {
+    var zeros = [Float](repeating: 0, count: 17)
+    zeros[index] = -0.0
+    let vector = try TursoQuantized8Vector(quantizing: zeros)
+    expectNoDifference(vector.codes, [UInt8](repeating: 0, count: 17))
+    expectNoDifference(vector.scale.bitPattern, 0)
+    expectNoDifference(vector.shift.bitPattern, zeros[0].bitPattern)
+
+    for invalid in [Float.nan, .infinity, -.infinity] {
+      var values = [Float](repeating: 1, count: 17)
+      values[index] = invalid
+      #expect(
+        throws: TursoVectorError(
+          code: .invalidQuantization,
+          reason: "Quantization input values must be finite."
+        )
+      ) {
+        _ = try TursoQuantized8Vector(quantizing: values)
+      }
+    }
+  }
+
+  @Test
+  func `Validates Only Codes That Are Present When Large Codes Would Overflow`() throws {
+    let scale = Float.greatestFiniteMagnitude / 100
+    let vector = try TursoQuantized8Vector(codes: [0, 99], scale: scale, shift: 0)
+    expectNoDifference(try TursoQuantized8Vector(vectorBytes: vector.vectorBytes), vector)
+    #expect(throws: TursoVectorError.self) {
+      _ = try TursoQuantized8Vector(codes: [0, 99, 200], scale: scale, shift: 0)
+    }
+  }
+
+  @Test(arguments: 1..<18)
+  func `Rejects An Out Of Order Sparse Index At Any Position`(position: Int) throws {
+    let indices = (0..<18).map(UInt32.init)
+    let values = [Float](repeating: 1, count: 18)
+    var repeated = indices
+    repeated[position] = repeated[position - 1]
+    _ = try TursoSparseFloat32Vector(dimensions: 18, indices: indices, values: values)
+    #expect(throws: TursoVectorError.self) {
+      _ = try TursoSparseFloat32Vector(dimensions: 18, indices: repeated, values: values)
+    }
+  }
+
   @Test
   func `Quantizes Float8 With Scale Shift And Rounded Bytes`() throws {
     // https://docs.turso.tech/guides/vector-search#vector-types
@@ -590,6 +673,18 @@ struct `Vector Representation tests` {
     #expect(throws: VectorDecodingError.dimensionMismatch(expected: 2, actual: 1)) {
       _ = try [2 of Double].TursoFloat64BytesRepresentation(vectorBytes: inlineDouble.vectorBytes)
     }
+  }
+}
+
+private struct SplitMix64: Hashable, Sendable, RandomNumberGenerator {
+  var state: UInt64
+
+  mutating func next() -> UInt64 {
+    self.state &+= 0x9e37_79b9_7f4a_7c15
+    var bits = self.state
+    bits = (bits ^ (bits >> 30)) &* 0xbf58_476d_1ce4_e5b9
+    bits = (bits ^ (bits >> 27)) &* 0x94d0_49bb_1331_11eb
+    return bits ^ (bits >> 31)
   }
 }
 

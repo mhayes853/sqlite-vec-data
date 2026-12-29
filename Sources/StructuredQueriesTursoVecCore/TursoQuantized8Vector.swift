@@ -60,34 +60,10 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   }
 
   init(quantizing values: Span<Float>) throws {
-    var shift = values.isEmpty ? Float.zero : values[0]
-    var maximum = shift
-    for index in values.indices {
-      let value = values[index]
-      guard value.isFinite else {
-        throw TursoVectorError(
-          code: .invalidQuantization,
-          reason: "Quantization input values must be finite."
-        )
-      }
-      if value < shift { shift = value }
-      if value > maximum { maximum = value }
-    }
-    let scale = (maximum - shift) / 255
-    guard scale.isFinite else {
-      throw TursoVectorError(
-        code: .invalidQuantization,
-        reason: "The input range must produce a finite quantization scale."
-      )
-    }
-    let codes = values.indices.map { index in
-      scale == 0
-        ? UInt8.zero
-        : UInt8(
-          Swift.max(0, Swift.min(255, ((values[index] - shift) / scale + 0.5).rounded(.towardZero)))
-        )
-    }
-    try self.init(codes: codes, scale: scale, shift: shift)
+    let range = try QuantizationRange(values)
+    self.codes = range.quantize(values)
+    self.scale = range.scale
+    self.shift = range.shift
   }
 
   /// Creates a vector from already quantized components without changing them.
@@ -110,7 +86,7 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   /// let reconstructed = vector.decodedValues() // [21, 41, 61]; allocates a dense Float array.
   /// ```
   public func decodedValues() -> [Float] {
-    self.codes.map { Float($0) * self.scale + self.shift }
+    decodeQuantized8Codes(self.codes.span, scale: self.scale, shift: self.shift)
   }
 
   /// The serialized blob, including any metadata required by this encoding.
@@ -144,7 +120,8 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   /// let uniqueCount = Set([generated, supplied]).count // 1: identical encoded components.
   /// ```
   public func hash(into hasher: inout Hasher) {
-    hasher.combine(self.codes)
+    hasher.combine(self.codes.count)
+    self.codes.withUnsafeBytes { hasher.combine(bytes: $0) }
     hasher.combine(self.scale.bitPattern)
     hasher.combine(self.shift.bitPattern)
   }
@@ -158,6 +135,22 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   /// let reconstructed = vector.decodedValues() // [21, 41, 61]
   /// ```
   public init(vectorBytes bytes: [UInt8]) throws {
+    let payload = try Quantized8Payload(bytes)
+    self.codes = Array(bytes.prefix(payload.count))
+    self.scale = payload.scale
+    self.shift = payload.shift
+  }
+}
+
+/// The validated metadata of a serialized vector whose codes are its first `count` bytes.
+struct Quantized8Payload: Hashable, Sendable {
+  let count: Int
+  let scale: Float
+  let shift: Float
+}
+
+extension Quantized8Payload {
+  init(_ bytes: [UInt8]) throws {
     guard bytes.count >= 11, bytes.count % 4 == 3, bytes.last == 4 else {
       throw VectorDecodingError.invalidBytes(
         reason: """
@@ -171,17 +164,111 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
     guard padding <= 3, padding <= alignedCount else {
       throw VectorDecodingError.invalidBytes(reason: "Invalid Turso Float8 padding \(padding).")
     }
+    self.init(
+      count: alignedCount - padding,
+      scale: Float(bitPattern: bytes.tursoWord(at: alignedCount)),
+      shift: Float(bitPattern: bytes.tursoWord(at: alignedCount + 4))
+    )
     do {
-      try self.init(
-        codes: Array(bytes.prefix(alignedCount - padding)),
-        scale: Float(bitPattern: bytes.tursoWord(at: alignedCount)),
-        shift: Float(bitPattern: bytes.tursoWord(at: alignedCount + 4))
+      try validateQuantized8Vector(
+        codes: bytes.span.extracting(first: self.count),
+        scale: self.scale,
+        shift: self.shift
       )
     } catch {
       throw VectorDecodingError.invalidBytes(
         reason: "Invalid Turso Float8 quantization parameters: \(error)"
       )
     }
+  }
+}
+
+private struct QuantizationRange: Hashable, Sendable {
+  let scale: Float
+  let shift: Float
+}
+
+extension QuantizationRange {
+  init(_ values: Span<Float>) throws {
+    let (minimum, maximum, isFinite) = values.withUnsafeBytes { bytes in
+      let vectorCount = values.count / 8
+      let seed = values.isEmpty ? Float.zero : values[0]
+      var minimums = SIMD8<Float>(repeating: seed)
+      var maximums = minimums
+      // NaN never compares as less or greater, so it needs its own check. Infinities end up in
+      // the minimum or maximum.
+      var unordered = SIMD8<UInt32>.zero
+      for index in 0..<vectorCount {
+        let components = bytes.loadUnaligned(
+          fromByteOffset: index * MemoryLayout<SIMD8<Float>>.size,
+          as: SIMD8<Float>.self
+        )
+        minimums.replace(with: components, where: components .< minimums)
+        maximums.replace(with: components, where: components .> maximums)
+        unordered.replace(with: 1, where: components .!= components)
+      }
+      var minimum = minimums.min()
+      var maximum = maximums.max()
+      var isOrdered = unordered == .zero
+      for index in (vectorCount * 8)..<values.count {
+        let value = values[index]
+        if value < minimum { minimum = value }
+        if value > maximum { maximum = value }
+        isOrdered = isOrdered && !value.isNaN
+      }
+      return (minimum, maximum, isOrdered && minimum.isFinite && maximum.isFinite)
+    }
+    guard isFinite else {
+      throw TursoVectorError(
+        code: .invalidQuantization,
+        reason: "Quantization input values must be finite."
+      )
+    }
+    // Turso keeps the first minimum it finds. Only the sign of a zero can tell equal values apart.
+    let shift = minimum == 0 ? values.firstZero : minimum
+    let scale = maximum > minimum ? (maximum - minimum) / 255 : 0
+    guard scale.isFinite else {
+      throw TursoVectorError(
+        code: .invalidQuantization,
+        reason: "The input range must produce a finite quantization scale."
+      )
+    }
+    self.init(scale: scale, shift: shift)
+  }
+
+  func quantize(_ values: Span<Float>) -> [UInt8] {
+    guard self.scale != 0 else { return [UInt8](repeating: 0, count: values.count) }
+    return [UInt8](capacity: values.count) { output in
+      output.withUnsafeMutableBufferPointer { codes, initializedCount in
+        values.withUnsafeBufferPointer { values in
+          for index in 0..<values.count {
+            codes.initializeElement(at: index, to: self.code(for: values[index]))
+          }
+        }
+        initializedCount = values.count
+      }
+    }
+  }
+
+  /// Rounds half up to the nearest code.
+  ///
+  /// Every step is branch-free arithmetic so that the compiler can vectorize the loop above, unlike
+  /// `rounded(_:)`, which can call into the C library, and checked integer conversions.
+  @inline(__always)
+  private func code(for value: Float) -> UInt8 {
+    // The shift is the minimum, so the quotient is never negative.
+    let quotient = (value - self.shift) / self.scale + 0.5
+    let limited = quotient < 255 ? quotient : 255
+    // Adding 2^23 leaves the nearest integer in the low bits. Step down when that rounded up.
+    let biased = limited + 0x1p23
+    let nearest = UInt8(truncatingIfNeeded: biased.bitPattern)
+    return biased - 0x1p23 > limited ? nearest &- 1 : nearest
+  }
+}
+
+extension Span where Element == Float {
+  fileprivate var firstZero: Float {
+    self.indices.first { self[$0] == 0 }.map { self[$0] } ?? 0
   }
 }
 
@@ -201,9 +288,25 @@ func encodeQuantized8Vector(codes: Span<UInt8>, scale: Float, shift: Float) -> [
   return bytes
 }
 
+func decodeQuantized8Codes(_ codes: Span<UInt8>, scale: Float, shift: Float) -> [Float] {
+  [Float](capacity: codes.count) { output in
+    output.withUnsafeMutableBufferPointer { values, initializedCount in
+      codes.withUnsafeBufferPointer { codes in
+        for index in 0..<codes.count {
+          values.initializeElement(at: index, to: Float(codes[index]) * scale + shift)
+        }
+      }
+      initializedCount = codes.count
+    }
+  }
+}
+
 func validateQuantized8Vector(codes: Span<UInt8>, scale: Float, shift: Float) throws {
+  // A nonnegative scale reconstructs values in code order, so the largest code decides whether
+  // they are all finite. It only has to be found when the full code range would overflow.
+  let isFinite = { (code: UInt8) in (Float(code) * scale + shift).isFinite }
   guard scale.isFinite, scale >= 0, shift.isFinite,
-    codes.indices.allSatisfy({ (Float(codes[$0]) * scale + shift).isFinite })
+    isFinite(.max) || codes.indices.allSatisfy({ isFinite(codes[$0]) })
   else {
     throw TursoVectorError(
       code: .invalidQuantization,
