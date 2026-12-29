@@ -389,7 +389,9 @@ struct `Vector Representation tests` {
       let tail = (0..<tailCount).map { $0.isMultiple(of: 2) }
       let vector = [Bool].TursoBinaryBytesRepresentation(queryOutput: everyBit + tail)
       let mask = UInt8((1 << tailCount) - 1)
-      expectNoDifference(vector.vectorBytes, everyByte + [0x55 & mask, UInt8(16 - tailCount), 3])
+      let fixture = everyByte + [0x55 & mask, UInt8(16 - tailCount), 3]
+      expectNoDifference(vector.vectorBytes, fixture)
+      expectNoDifference(try [Bool].TursoBinaryBytesRepresentation(vectorBytes: fixture), vector)
     }
     for count in [0, 1, 7, 8, 9, 15, 16, 17, 1_536, 1_537, everyBit.count] {
       let components = Array(everyBit.prefix(count))

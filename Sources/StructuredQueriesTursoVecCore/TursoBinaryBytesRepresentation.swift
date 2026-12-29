@@ -232,8 +232,14 @@ private func encodeTursoBitsPayload(_ payload: consuming [UInt8], dimensions: In
 
 private func decodeTursoBitsVector(_ bytes: [UInt8]) throws -> [Bool] {
   let payload = try decodeTursoBitsPayload(bytes)
-  return bytes.withUnsafeBufferPointer { buffer in
-    (0..<payload.dimensions).map { buffer[$0 / 8] & (UInt8(1) << ($0 % 8)) != 0 }
+  return [Bool](capacity: payload.dimensions) { output in
+    let fullBytes = payload.dimensions / 8
+    for byte in payload.bytes.prefix(fullBytes) {
+      for bit in 0..<8 { output.append(byte & (1 << bit) != 0) }
+    }
+    for bit in 0..<(payload.dimensions % 8) {
+      output.append(payload.bytes[fullBytes] & (1 << bit) != 0)
+    }
   }
 }
 
