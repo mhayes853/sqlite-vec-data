@@ -81,3 +81,21 @@ swift package --package-path Benchmarks benchmark run \
   --filter 'Turso (sparse compress|sparse decode|binary encode|binary decode)' \
   --time-units nanoseconds
 ```
+
+### SIMD binary decoding
+
+Both array decoders expand each byte into eight Boolean values with `SIMD8<UInt8>`.
+SQLiteVec decodes 1,536 bits. Turso decodes the same bits plus one final bit to exercise
+the scalar tail. Fixed-size vectors keep their packed storage and skip this step.
+
+| Operation | Before (`86726ed`) | SIMD (`b99f924`) | Allocations before | Allocations after |
+| --- | ---: | ---: | ---: | ---: |
+| SQLiteVec binary decode | 4,448 ns | 372 ns | 1 | 1 |
+| Turso binary decode | 1,340 ns | 451 ns | 1 | 1 |
+
+Each value is the median of five run medians on the Linux machine above. Both builds
+ran on the same logical CPU, alternating which ran first in each pair.
+
+```sh
+swift package --package-path Benchmarks benchmark run --filter '.* binary decode' --time-units nanoseconds
+```
