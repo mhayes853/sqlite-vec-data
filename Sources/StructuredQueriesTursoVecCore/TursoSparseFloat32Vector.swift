@@ -83,8 +83,7 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
   /// ```
   public init(dimensions: Int, indices: [UInt32], values: [Float]) throws {
     guard let dimensions32 = UInt32(exactly: dimensions), indices.count == values.count,
-      indices.allSatisfy({ $0 < dimensions32 }),
-      zip(indices, indices.dropFirst()).allSatisfy({ $0 < $1 })
+      indices.last.map({ $0 < dimensions32 }) ?? true, isStrictlyIncreasing(indices)
     else {
       throw TursoVectorError(
         code: .invalidSparseComponents,
@@ -160,8 +159,9 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
         reason: "Sparse dimension count \(dimensionWord) does not fit in Int."
       )
     }
-    let values = (0..<entries).map { Float(bitPattern: bytes.tursoWord(at: $0 * 4)) }
-    let indices = (0..<entries).map { bytes.tursoWord(at: (entries + $0) * 4) }
+    let words = bytes.span.extracting(first: entries * 8)
+    let values = [Float](tursoWords: words.extracting(first: entries * 4))
+    let indices = [UInt32](tursoWords: words.extracting(last: entries * 4))
     do {
       try self.init(dimensions: dimensions, indices: indices, values: values)
     } catch {
@@ -180,7 +180,7 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
   /// ```
   public static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.dimensions == rhs.dimensions && lhs.indices == rhs.indices
-      && lhs.values.elementsEqual(rhs.values) { $0.bitPattern == $1.bitPattern }
+      && lhs.values.hasSameBitPatterns(as: rhs.values)
   }
 
   /// Hashes the vector components.
@@ -192,7 +192,37 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
   /// ```
   public func hash(into hasher: inout Hasher) {
     hasher.combine(self.dimensions)
-    hasher.combine(self.indices)
-    for value in self.values { hasher.combine(value.bitPattern) }
+    hasher.combine(self.indices.count)
+    self.indices.withUnsafeBytes { hasher.combine(bytes: $0) }
+    self.values.withUnsafeBytes { hasher.combine(bytes: $0) }
+  }
+}
+
+private func isStrictlyIncreasing(_ indices: [UInt32]) -> Bool {
+  // Checking every pair, rather than stopping at the first violation, lets the compiler vectorize.
+  indices.withUnsafeBufferPointer { indices in
+    guard indices.count > 1 else { return true }
+    var violations = UInt32.zero
+    for index in 1..<indices.count where indices[index - 1] >= indices[index] {
+      violations |= 1
+    }
+    return violations == 0
+  }
+}
+
+extension Array where Element == Float {
+  fileprivate func hasSameBitPatterns(as other: Self) -> Bool {
+    guard self.count == other.count else { return false }
+    return self.withUnsafeBufferPointer { lhs in
+      other.withUnsafeBufferPointer { rhs in
+        // Accumulating every difference, rather than stopping at the first, lets the compiler
+        // vectorize.
+        var differences = UInt32.zero
+        for index in 0..<lhs.count {
+          differences |= lhs[index].bitPattern ^ rhs[index].bitPattern
+        }
+        return differences == 0
+      }
+    }
   }
 }

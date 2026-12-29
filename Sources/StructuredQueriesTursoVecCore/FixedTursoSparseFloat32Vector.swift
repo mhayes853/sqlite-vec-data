@@ -75,11 +75,7 @@ public struct FixedTursoSparseFloat32Vector<let count: Int>:
   /// let dense = vector.denseValues() // [0, 0, 1.5, 0, 0, 2.5]; omitted components become zero.
   /// ```
   public func denseValues() -> EmbeddingVector<count> {
-    var values = EmbeddingVector<count>(repeating: 0)
-    for (index, value) in zip(self.indices, self.values) {
-      values[Int(index)] = value
-    }
-    return values
+    EmbeddingVector<count>([count of Float](copying: self.vector.denseValues()))
   }
 
   /// The serialized blob, including any metadata required by this encoding.
