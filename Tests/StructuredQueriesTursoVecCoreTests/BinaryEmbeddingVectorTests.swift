@@ -132,6 +132,39 @@ struct `BinaryEmbeddingVector tests` {
 
   @Test
   @available(iOS 26.0, macOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
+  func `Every Initializer Packs The Same Bits Across Full And Partial Bytes`() throws {
+    try self.expectMatchingBits(BinaryEmbeddingVector<0>.self)
+    try self.expectMatchingBits(BinaryEmbeddingVector<7>.self)
+    try self.expectMatchingBits(BinaryEmbeddingVector<8>.self)
+    try self.expectMatchingBits(BinaryEmbeddingVector<71>.self)
+    try self.expectMatchingBits(BinaryEmbeddingVector<1_537>.self)
+  }
+
+  @available(iOS 26.0, macOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
+  private func expectMatchingBits<let count: Int>(_: BinaryEmbeddingVector<count>.Type) throws {
+    let bits = (0..<count).map { ($0 * $0) % 7 < 3 }
+    let bytes = stride(from: 0, to: count, by: 8)
+      .map { offset in
+        (offset..<min(offset + 8, count))
+          .reduce(UInt8.zero) { $0 | (bits[$1] ? UInt8(1) << ($1 - offset) : 0) }
+      }
+    let vector = BinaryEmbeddingVector<count> { bits[$0] }
+    expectNoDifference(vector.packedBytes, bytes)
+    expectNoDifference(BinaryEmbeddingVector<count>([count of Bool] { bits[$0] }), vector)
+    expectNoDifference(try BinaryEmbeddingVector<count>(validating: bits), vector)
+    let dense = EmbeddingVector<count> { bits[$0] ? 0.5 : ($0.isMultiple(of: 2) ? -0.0 : -1) }
+    expectNoDifference(BinaryEmbeddingVector<count>(quantizing: dense), vector)
+
+    let ones = bits.count { $0 }
+    let empty = BinaryEmbeddingVector<count>(repeating: false)
+    let inverted = BinaryEmbeddingVector<count> { !bits[$0] }
+    expectNoDifference(vector.nonzeroBitCount, ones)
+    expectNoDifference(vector.hammingDistance(to: empty), ones)
+    expectNoDifference(vector.hammingDistance(to: inverted), count)
+  }
+
+  @Test
+  @available(iOS 26.0, macOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
   func `Codable Uses Logical Booleans`() throws {
     let vector = try BinaryEmbeddingVector<9>(packedBytes: [133, 1])
     let encoded = try JSONEncoder().encode(vector)

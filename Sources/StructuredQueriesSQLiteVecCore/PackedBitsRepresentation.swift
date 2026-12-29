@@ -130,7 +130,7 @@ extension Array where Element == Bool {
     /// let vectorBytes = vector.vectorBytes
     /// // [0x85]: eight logical bits in one byte.
     /// ```
-    public var vectorBytes: [UInt8] { encodePackedBitsVector(self.queryOutput) }
+    public var vectorBytes: [UInt8] { [UInt8](packing: self.queryOutput.span) }
 
     /// Decodes a vector blob, validating its encoding and dimensions.
     ///
@@ -275,17 +275,6 @@ extension BinaryEmbeddingVector {
       try self.init(queryOutput: BinaryEmbeddingVector<count>(packedBytes: vectorBytes))
     }
   }
-}
-
-/// Packed bits without format metadata, suitable for SQLiteVec binary vectors.
-///
-/// Bit zero is the least significant bit of the first byte. Binding requires a dimension count
-/// divisible by eight; the format cannot preserve a partial byte's dimension count.
-private func encodePackedBitsVector(_ elements: [Bool]) -> [UInt8] {
-  stride(from: 0, to: elements.count, by: 8)
-    .map { offset in
-      (0..<8).reduce(UInt8.zero) { $0 | (elements[offset + $1] ? UInt8(1) << $1 : 0) }
-    }
 }
 
 private func packedBitCount(for byteCount: Int) throws -> Int {

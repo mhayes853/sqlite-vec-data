@@ -16,8 +16,7 @@ public struct BinaryEmbeddingVector<let count: Int>:
   public typealias Element = Bool
   public typealias Index = Int
 
-  @usableFromInline
-  internal var storage: [UInt8]
+  private var storage: [UInt8]
 
   /// Raw packed bits, without database format metadata.
   ///
@@ -57,7 +56,13 @@ public struct BinaryEmbeddingVector<let count: Int>:
   /// let activeFraction = Float(embedding.nonzeroBitCount) / Float(embedding.dimensions) // 0.375
   /// ```
   public var nonzeroBitCount: Int {
-    self.storage.reduce(0) { $0 + $1.nonzeroBitCount }
+    self.storage.withUnsafeBytes { bytes in
+      Self.sumBitCounts(byteCount: bytes.count) {
+        bytes.loadUnaligned(fromByteOffset: $0, as: UInt64.self)
+      } byte: {
+        bytes[$0]
+      }
+    }
   }
 
   /// Packs the logical components of an inline array.
@@ -68,7 +73,7 @@ public struct BinaryEmbeddingVector<let count: Int>:
   /// let payload = embedding.packedBytes // [0x05]
   /// ```
   public init(_ values: [count of Bool]) {
-    self.init { values[$0] }
+    self.storage = [UInt8](packing: values.span)
   }
 
   /// Creates a vector by repeating a logical component.
@@ -92,9 +97,15 @@ public struct BinaryEmbeddingVector<let count: Int>:
   /// let components = Array(embedding) // [false, false, true]
   /// ```
   public init<E: Error>(_ body: (Int) throws(E) -> Bool) throws(E) {
-    self.init(repeating: false)
-    for index in 0..<Self.count {
-      self[index] = try body(index)
+    precondition(Self.count >= 0, "Binary vector dimensions must be nonnegative")
+    self.storage = try [UInt8](capacity: Self.byteCount) { output throws(E) in
+      for offset in stride(from: 0, to: Self.count, by: 8) {
+        var byte = UInt8.zero
+        for bit in 0..<Swift.min(8, Self.count - offset) where try body(offset + bit) {
+          byte |= UInt8(1) << bit
+        }
+        output.append(byte)
+      }
     }
   }
 
@@ -145,7 +156,7 @@ public struct BinaryEmbeddingVector<let count: Int>:
     guard values.count == Self.count else {
       throw VectorDecodingError.dimensionMismatch(expected: Self.count, actual: values.count)
     }
-    self.init { values[$0] }
+    self.storage = [UInt8](packing: values.span)
   }
 
   /// Validates the packed byte count and clears unused high bits in the final byte.
@@ -177,7 +188,7 @@ public struct BinaryEmbeddingVector<let count: Int>:
   /// // Logical components: [false, false, true].
   /// ```
   public init(quantizing values: EmbeddingVector<count>) {
-    self.init { values[$0] > 0 }
+    self.storage = [UInt8](packingPositive: values.array.span)
   }
 
   /// A logical component, accessed or updated by index.
@@ -226,9 +237,17 @@ public struct BinaryEmbeddingVector<let count: Int>:
   /// let candidate = BinaryEmbeddingVector<3>([true, true, false])
   /// let isNear = query.hammingDistance(to: candidate) <= 1 // false: two bits differ.
   /// ```
-  @inlinable
   public func hammingDistance(to other: Self) -> Int {
-    zip(self.storage, other.storage).reduce(0) { $0 + ($1.0 ^ $1.1).nonzeroBitCount }
+    self.storage.withUnsafeBytes { lhs in
+      other.storage.withUnsafeBytes { rhs in
+        Self.sumBitCounts(byteCount: lhs.count) {
+          lhs.loadUnaligned(fromByteOffset: $0, as: UInt64.self)
+            ^ rhs.loadUnaligned(fromByteOffset: $0, as: UInt64.self)
+        } byte: {
+          lhs[$0] ^ rhs[$0]
+        }
+      }
+    }
   }
 
   /// Encodes a boolean array, preserving the logical representation in JSON and other encoders.
@@ -283,6 +302,17 @@ public struct BinaryEmbeddingVector<let count: Int>:
   /// print(embedding.debugDescription) // BinaryEmbeddingVector<3>([true, false, true])
   /// ```
   public var debugDescription: String { self.description }
+
+  @inline(__always)
+  private static func sumBitCounts(
+    byteCount: Int,
+    word: (Int) -> UInt64,
+    byte: (Int) -> UInt8
+  ) -> Int {
+    let wordEnd = byteCount - byteCount % 8
+    let words = stride(from: 0, to: wordEnd, by: 8).reduce(0) { $0 &+ word($1).nonzeroBitCount }
+    return (wordEnd..<byteCount).reduce(words) { $0 &+ byte($1).nonzeroBitCount }
+  }
 
   private static var byteCount: Int { Self.count / 8 + (Self.count % 8 == 0 ? 0 : 1) }
 

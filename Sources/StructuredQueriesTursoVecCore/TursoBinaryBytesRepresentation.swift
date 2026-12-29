@@ -195,29 +195,11 @@ extension BinaryEmbeddingVector {
 /// a nonpositive component (represented by -1). Unlike SQLiteVec's packed bits, this encoding
 /// preserves dimension counts that are not multiples of eight.
 private func encodeTursoBitsVector(_ elements: [Bool]) -> [UInt8] {
-  let fullBytes = elements.count / 8
-  // Leave room for a partial byte, padding, the trailing bit count, and the type tag.
-  let payload = [UInt8](capacity: fullBytes + 4) { output in
-    elements.withUnsafeBytes { bytes in
-      for byte in 0..<fullBytes {
-        // Swift stores each Bool in one byte. The multiplier shifts byte i's low bit
-        // into bit i of the high byte, packing eight components least-significant first.
-        let word = bytes.loadUnaligned(fromByteOffset: byte * 8, as: UInt64.self)
-        let bits = UInt64(littleEndian: word) & 0x0101_0101_0101_0101
-        output.append(UInt8((bits &* 0x0102_0408_1020_4080) >> 56))
-      }
-    }
-    let remainder = elements.count % 8
-    if remainder != 0 {
-      let offset = fullBytes * 8
-      let tail = (0..<remainder)
-        .reduce(UInt8.zero) {
-          $0 | (elements[offset + $1] ? UInt8(1) << $1 : 0)
-        }
-      output.append(tail)
-    }
-  }
-  return encodeTursoBitsPayload(payload, dimensions: elements.count)
+  // Leave room for padding, the trailing bit count, and the type tag.
+  encodeTursoBitsPayload(
+    [UInt8](packing: elements.span, reservingTrailingBytes: 3),
+    dimensions: elements.count
+  )
 }
 
 private func encodeTursoBitsPayload(_ payload: consuming [UInt8], dimensions: Int) -> [UInt8] {
