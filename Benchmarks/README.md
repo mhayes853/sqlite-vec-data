@@ -62,15 +62,22 @@ as approximate and use a fresh local baseline for regression checks.
 ### Turso follow-up
 
 Sparse compression now counts nonzero entries before allocating storage. Binary encoding
-packs eight components at a time. These results compare `22e3ebb` and `a484003` on the same
-machine using three paired runs with alternating run order. Each value is the median of
-the three per-run medians. Machine load varied, so compare times within each table.
+packs eight components at a time, and decoding writes directly into the output array.
+Sparse decoding is unchanged and serves as a control.
+
+These results compare `22e3ebb` and `b67aa55` on the same machine. Each value is the median
+of three run medians, with both builds pinned to the same logical CPU and the order reversed
+for the second pair. Machine load varied, so compare times within each table.
 
 | Operation | Time before | Time after | Allocations before | Allocations after |
 | --- | ---: | ---: | ---: | ---: |
-| Turso sparse compress | 10.445 µs | 5.329 µs | 14 | 2 |
-| Turso binary encode | 8.413 µs | 1.447 µs | 1 | 1 |
+| Turso sparse compress | 3.949 µs | 1.857 µs | 14 | 2 |
+| Turso binary encode | 2.601 µs | 490 ns | 1 | 1 |
+| Turso binary decode | 2.492 µs | 1.486 µs | 1 | 1 |
+| Turso sparse decode | 1.109 µs | 1.084 µs | 2 | 2 |
 
 ```sh
-swift package --package-path Benchmarks benchmark run --filter 'Turso (sparse compress|binary encode)' --time-units nanoseconds
+swift package --package-path Benchmarks benchmark run \
+  --filter 'Turso (sparse compress|sparse decode|binary encode|binary decode)' \
+  --time-units nanoseconds
 ```
