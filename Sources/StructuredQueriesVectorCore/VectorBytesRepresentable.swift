@@ -147,7 +147,7 @@ extension InlineArray: VectorBytesRepresentable where Element: VectorScalar {
   /// let payloadSize = bytes.count // 12 bytes for three Float32 components.
   /// ```
   public var vectorBytes: [UInt8] {
-    Element.encodeVector((0..<Self.count).map { self[$0] })
+    Element.encodeVectorBuffer(self.span)
   }
 
   /// Decodes a vector blob, validating its encoding and dimensions.
@@ -158,10 +158,10 @@ extension InlineArray: VectorBytesRepresentable where Element: VectorScalar {
   /// let components = (0..<3).map { embedding[$0] } // [1, 0, 0]
   /// ```
   public init(vectorBytes: [UInt8]) throws {
-    let elements = try Element.decodeVector(vectorBytes)
-    guard elements.count == Self.count else {
-      throw VectorDecodingError.dimensionMismatch(expected: Self.count, actual: elements.count)
+    let count = try Element.vectorElementCount(byteCount: vectorBytes.count)
+    guard count == Self.count else {
+      throw VectorDecodingError.dimensionMismatch(expected: Self.count, actual: count)
     }
-    self.init { elements[$0] }
+    self.init(initializingWith: { Element.decodeVector(vectorBytes, into: &$0) })
   }
 }

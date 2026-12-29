@@ -355,7 +355,7 @@ extension FixedEmbeddingVector: VectorBytesRepresentable where Scalar: VectorSca
   /// let payload = embedding.vectorBytes
   /// let byteCount = payload.count // 6144 bytes: 1536 Float32 components.
   /// ```
-  public var vectorBytes: [UInt8] { Scalar.encodeVector(Array(self)) }
+  public var vectorBytes: [UInt8] { self.array.vectorBytes }
 
   /// Decodes a vector blob, validating its encoding and dimensions.
   ///
@@ -365,7 +365,7 @@ extension FixedEmbeddingVector: VectorBytesRepresentable where Scalar: VectorSca
   /// let components = Array(embedding) // [1, 0, 0]; a different component count throws.
   /// ```
   public init(vectorBytes: [UInt8]) throws {
-    try self.init(validating: Scalar.decodeVector(vectorBytes))
+    try self.init(InlineArray<count, Scalar>(vectorBytes: vectorBytes))
   }
 
   /// The scalar's default blob representation with fixed-dimension validation.
