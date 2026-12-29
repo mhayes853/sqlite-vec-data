@@ -29,7 +29,7 @@ Upgrading from 0.x? See the
 | `StructuredQueriesTursoVecCore` | Turso Database query helpers and vector types |
 | `StructuredQueriesVectorCore` | Shared vector types and codecs (exported by both query modules) |
 | `SQLiteVecDataTestSupport` | `.sqliteVecAutoExtension` suite trait |
-| `CSQLiteVec` | Bundled sqlite-vec C extension |
+| `CSQLiteVec` | Bundled sqlite-vec C extension. [Link SQLite in your app](Sources/SQLiteVecData/Documentation.docc/SQLiteVecData.md#link-sqlite-when-using-csqlitevec-directly). |
 
 Standalone query modules also require `StructuredQueriesSQLite` from
 [swift-structured-queries](https://github.com/pointfreeco/swift-structured-queries). A build tool

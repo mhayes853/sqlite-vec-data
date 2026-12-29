@@ -103,6 +103,27 @@ struct `Auto Extension Vector tests` {
 }
 ```
 
+### Link SQLite when using CSQLiteVec directly
+
+`CSQLiteVec` bundles the extension only. With the default `SQLiteVecStaticAPI` trait, your app
+must link the SQLite library that opens its connections. If you use `SQLiteVecData` or your
+driver already links SQLite, no extra linker setting is needed.
+
+On Linux, install the SQLite development package (`libsqlite3-dev` on Debian or Ubuntu).
+To use system SQLite, link `sqlite3` from your app's target in `Package.swift`.
+
+```swift
+.executableTarget(
+  name: "VectorSearch",
+  dependencies: [
+    .product(name: "CSQLiteVec", package: "sqlite-vec-data")
+  ],
+  linkerSettings: [.linkedLibrary("sqlite3")]
+)
+```
+
+If your app supplies a custom SQLite build, use that build instead of linking a second copy.
+
 ### See also
 
 - [Turso Database queries](https://swiftpackageindex.com/mhayes853/sqlite-vec-data/main/documentation/structuredqueriestursoveccore/)
