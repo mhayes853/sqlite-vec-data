@@ -141,6 +141,20 @@ struct `Vector Representation tests` {
   }
 
   @Test
+  func `Keeps Sparse Indices And Values Paired Across Densities`() throws {
+    for spacing in [1, 8, 1_536] {
+      let indices = Array(stride(from: 0, through: 1_536, by: spacing))
+      var dense = [Float](repeating: -0.0, count: 1_537)
+      for index in indices { dense[index] = Float(index + 1) }
+
+      let sparse = try TursoSparseFloat32Vector(compressing: dense)
+      expectNoDifference(sparse.dimensions, dense.count)
+      expectNoDifference(sparse.indices, indices.map(UInt32.init))
+      expectNoDifference(sparse.values, indices.map { dense[$0] })
+    }
+  }
+
+  @Test
   func `Preserves Sparse Dimensions When Every Value Is Zero`() throws {
     // https://github.com/tursodatabase/turso/blob/fc98dacd13a047feb7389f3abd67c4a4f0d0edc4/core/vector/operations/serialize.rs#L15
     let zero = try TursoSparseFloat32Vector(compressing: [0, -0.0, 0, 0])

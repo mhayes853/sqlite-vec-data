@@ -59,16 +59,19 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
         reason: "Sparse dimensions must fit in UInt32."
       )
     }
-    var indices = [UInt32]()
-    var nonzeroValues = [Float]()
-    for index in values.indices where values[index] != 0 {
-      indices.append(UInt32(index))
-      nonzeroValues.append(values[index])
+    // The validated dimension bounds the count, so the compiler can vectorize this sum.
+    var nonzeroCount = UInt32.zero
+    for index in values.indices where !values[index].isZero {
+      nonzeroCount &+= 1
     }
-    // Traversing the input in order already guarantees valid, increasing indices.
     self.dimensions = values.count
-    self.indices = indices
-    self.values = nonzeroValues
+    self.indices = Array(capacity: Int(nonzeroCount)) { indices in
+      guard nonzeroCount > 0 else { return }
+      for index in values.indices where !values[index].isZero {
+        indices.append(UInt32(index))
+      }
+    }
+    self.values = self.indices.map { values[Int($0)] }
   }
 
   /// Creates a vector from sorted, unique, in-range indices and matching values.
