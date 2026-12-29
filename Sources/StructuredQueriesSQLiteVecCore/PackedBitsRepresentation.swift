@@ -140,7 +140,8 @@ extension Array where Element == Bool {
     /// let components = Array(decoded.queryOutput) // [true, false, true, false, false, false, false, true]
     /// ```
     public init(vectorBytes: [UInt8]) throws {
-      self.init(queryOutput: decodePackedBitsVector(vectorBytes))
+      let dimensions = try packedBitCount(for: vectorBytes.count)
+      self.init(queryOutput: [Bool](unpacking: vectorBytes.span, dimensions: dimensions))
     }
   }
 }
@@ -264,12 +265,7 @@ extension BinaryEmbeddingVector {
     /// let components = Array(decoded.queryOutput) // [true, false, true, false, false, false, false, true]
     /// ```
     public init(vectorBytes: [UInt8]) throws {
-      let (dimensions, overflow) = vectorBytes.count.multipliedReportingOverflow(by: 8)
-      guard !overflow else {
-        throw VectorDecodingError.invalidBytes(
-          reason: "\(vectorBytes.count) packed bytes overflow the dimension count."
-        )
-      }
+      let dimensions = try packedBitCount(for: vectorBytes.count)
       guard dimensions == BinaryEmbeddingVector<count>.count else {
         throw VectorDecodingError.dimensionMismatch(
           expected: BinaryEmbeddingVector<count>.count,
@@ -292,10 +288,14 @@ private func encodePackedBitsVector(_ elements: [Bool]) -> [UInt8] {
     }
 }
 
-private func decodePackedBitsVector(_ bytes: [UInt8]) -> [Bool] {
-  bytes.withUnsafeBufferPointer { buffer in
-    (0..<buffer.count * 8).map { buffer[$0 / 8] & (UInt8(1) << ($0 % 8)) != 0 }
+private func packedBitCount(for byteCount: Int) throws -> Int {
+  let (dimensions, overflow) = byteCount.multipliedReportingOverflow(by: 8)
+  guard !overflow else {
+    throw VectorDecodingError.invalidBytes(
+      reason: "\(byteCount) packed bytes overflow the dimension count."
+    )
   }
+  return dimensions
 }
 
 extension Array.PackedBitsRepresentation: SQLiteVecTaggedBinding {

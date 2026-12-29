@@ -380,7 +380,14 @@ struct `Vector Representation tests` {
 
     // Exercise every packed byte and both sides of Turso's payload/padding boundaries.
     let everyByte = Array(UInt8.min...UInt8.max)
-    let everyBit = try [Bool].PackedBitsRepresentation(vectorBytes: everyByte).queryOutput
+    let everyBit: [Bool] = everyByte.flatMap { byte -> [Bool] in
+      (0..<8).map { bit in byte & (UInt8(1) << bit) != 0 }
+    }
+    expectNoDifference(try [Bool].PackedBitsRepresentation(vectorBytes: []).queryOutput, [Bool]())
+    expectNoDifference(
+      try [Bool].PackedBitsRepresentation(vectorBytes: everyByte).queryOutput,
+      everyBit
+    )
     expectNoDifference(
       [Bool].PackedBitsRepresentation(queryOutput: everyBit).vectorBytes,
       everyByte
@@ -401,6 +408,14 @@ struct `Vector Representation tests` {
         components
       )
     }
+  }
+
+  @Test(arguments: 1...7)
+  func `Ignores Unused High Bits In The Last Turso Byte`(tailCount: Int) throws {
+    let bytes: [UInt8] = [0x85, 0xff, 0, UInt8(24 - tailCount), 3]
+    let decoded = try [Bool].TursoBinaryBytesRepresentation(vectorBytes: bytes)
+    let bits = [true, false, true, false, false, false, false, true]
+    expectNoDifference(decoded.queryOutput, bits + [Bool](repeating: true, count: tailCount))
   }
 
   @Test

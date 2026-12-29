@@ -71,7 +71,8 @@ extension Array where Element == Bool {
     /// let components = Array(decoded.queryOutput) // [true, false, true]
     /// ```
     public init(vectorBytes: [UInt8]) throws {
-      try self.init(queryOutput: decodeTursoBitsVector(vectorBytes))
+      let payload = try decodeTursoBitsPayload(vectorBytes)
+      self.init(queryOutput: [Bool](unpacking: payload.bytes.span, dimensions: payload.dimensions))
     }
   }
 }
@@ -228,19 +229,6 @@ private func encodeTursoBitsPayload(_ payload: consuming [UInt8], dimensions: In
   bytes.append(UInt8(trailingBits))
   bytes.append(3)
   return bytes
-}
-
-private func decodeTursoBitsVector(_ bytes: [UInt8]) throws -> [Bool] {
-  let payload = try decodeTursoBitsPayload(bytes)
-  return [Bool](capacity: payload.dimensions) { output in
-    let fullBytes = payload.dimensions / 8
-    for byte in payload.bytes.prefix(fullBytes) {
-      for bit in 0..<8 { output.append(byte & (1 << bit) != 0) }
-    }
-    for bit in 0..<(payload.dimensions % 8) {
-      output.append(payload.bytes[fullBytes] & (1 << bit) != 0)
-    }
-  }
 }
 
 private func decodeTursoBitsPayload(_ bytes: [UInt8]) throws -> (
