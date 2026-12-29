@@ -29,6 +29,20 @@ struct `Vec Int8 Query tests` {
   }
 
   @Test
+  @available(iOS 26.0, macOS 26.0, tvOS 26.0, watchOS 26.0, visionOS 26.0, *)
+  func `Fixed And Variable Int8 Vectors Preserve Every Byte`() throws {
+    let bytes = Array(UInt8.min...UInt8.max)
+    let codes = bytes.map(Int8.init(bitPattern:))
+    let variable = try [Int8].Int8BytesRepresentation(vectorBytes: bytes)
+    let fixed = try FixedEmbeddingVector<256, Int8>.Int8BytesRepresentation(vectorBytes: bytes)
+    expectNoDifference(variable.queryOutput, codes)
+    expectNoDifference(Array(fixed.queryOutput), codes)
+    expectNoDifference(variable.vectorBytes, bytes)
+    expectNoDifference(fixed.vectorBytes, bytes)
+    expectNoDifference(try [Int8].Int8BytesRepresentation(vectorBytes: []).vectorBytes, [UInt8]())
+  }
+
+  @Test
   func `Unit Quantization Produces Signed Codes And Clamps Components`() async throws {
     // The bundled implementation defines the unit mapping and Float32 rounding:
     // https://github.com/mhayes853/sqlite-vec-data/blob/f980c99e337ff7c3aff250558d038ee2b149f47e/Sources/CSQLiteVec/sqlite-vec.c#L1434-L1478

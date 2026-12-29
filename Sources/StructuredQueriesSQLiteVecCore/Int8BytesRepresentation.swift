@@ -64,7 +64,7 @@ extension Array where Element == Int8 {
     /// let vectorBytes = vector.vectorBytes
     /// // [0x01, 0xfe, 0x03]: signed codes serialized without metadata.
     /// ```
-    public var vectorBytes: [UInt8] { self.queryOutput.map(UInt8.init(bitPattern:)) }
+    public var vectorBytes: [UInt8] { self.queryOutput.withUnsafeBytes { [UInt8]($0) } }
 
     /// Decodes a vector blob, validating its encoding and dimensions.
     ///
@@ -74,7 +74,11 @@ extension Array where Element == Int8 {
     /// let components = Array(decoded.queryOutput) // [1, -2, 3]
     /// ```
     public init(vectorBytes: [UInt8]) throws {
-      self.init(queryOutput: vectorBytes.map(Int8.init(bitPattern:)))
+      self.init(
+        queryOutput: [Int8](capacity: vectorBytes.count) {
+          $0.initializeInt8Codes(from: vectorBytes)
+        }
+      )
     }
   }
 }
@@ -164,7 +168,9 @@ extension FixedEmbeddingVector where Scalar == Int8 {
     /// let vectorBytes = vector.vectorBytes
     /// // [0x01, 0xfe, 0x03]: signed codes serialized without metadata.
     /// ```
-    public var vectorBytes: [UInt8] { self.queryOutput.map(UInt8.init(bitPattern:)) }
+    public var vectorBytes: [UInt8] {
+      self.queryOutput.array.span.withUnsafeBytes { Array($0) }
+    }
 
     /// Decodes a vector blob, validating its encoding and dimensions.
     ///
@@ -174,11 +180,27 @@ extension FixedEmbeddingVector where Scalar == Int8 {
     /// let components = Array(decoded.queryOutput) // [1, -2, 3]
     /// ```
     public init(vectorBytes: [UInt8]) throws {
-      try self.init(
-        queryOutput: FixedEmbeddingVector<count, Int8>(
-          validating: vectorBytes.map(Int8.init(bitPattern:))
+      guard vectorBytes.count == FixedEmbeddingVector<count, Int8>.count else {
+        throw VectorDecodingError.dimensionMismatch(
+          expected: FixedEmbeddingVector<count, Int8>.count,
+          actual: vectorBytes.count
         )
+      }
+      self.init(
+        queryOutput: FixedEmbeddingVector<count, Int8>(initializingWith: {
+          $0.initializeInt8Codes(from: vectorBytes)
+        })
       )
+    }
+  }
+}
+
+extension OutputSpan where Element == Int8 {
+  fileprivate mutating func initializeInt8Codes(from bytes: [UInt8]) {
+    // Each byte initializes exactly one signed code with the same bit pattern.
+    self.withUnsafeMutableBufferPointer { buffer, initializedCount in
+      UnsafeMutableRawBufferPointer(buffer).copyBytes(from: bytes)
+      initializedCount = bytes.count
     }
   }
 }
