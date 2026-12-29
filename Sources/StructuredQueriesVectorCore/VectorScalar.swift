@@ -41,8 +41,7 @@ extension VectorScalar {
   /// // [0x00, 0x3c, 0x00, 0x80]: two little-endian binary16 components.
   /// ```
   public static func encodeVector(_ values: [Self]) -> [UInt8] {
-    let slice = values[...]
-    return Self.encodeVectorBuffer(slice.span)
+    values.withUnsafeBufferPointer { Self.encodeVectorBuffer($0.span) }
   }
 
   static func encodeVectorBuffer(_ values: Span<Self>) -> [UInt8] {

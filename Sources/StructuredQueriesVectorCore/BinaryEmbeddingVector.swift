@@ -156,8 +156,7 @@ public struct BinaryEmbeddingVector<let count: Int>:
     guard values.count == Self.count else {
       throw VectorDecodingError.dimensionMismatch(expected: Self.count, actual: values.count)
     }
-    let slice = values[...]
-    self.storage = [UInt8](packing: slice.span)
+    self.storage = values.withUnsafeBufferPointer { [UInt8](packing: $0.span) }
   }
 
   /// Validates the packed byte count and clears unused high bits in the final byte.

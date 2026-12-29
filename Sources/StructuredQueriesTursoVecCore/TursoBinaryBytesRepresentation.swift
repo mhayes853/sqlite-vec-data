@@ -195,9 +195,8 @@ extension BinaryEmbeddingVector {
 /// a nonpositive component (represented by -1). Unlike SQLiteVec's packed bits, this encoding
 /// preserves dimension counts that are not multiples of eight.
 private func encodeTursoBitsVector(_ elements: [Bool]) -> [UInt8] {
-  let slice = elements[...]
-  return encodeTursoBitsPayload(
-    [UInt8](packing: slice.span, reservingTrailingBytes: 3),
+  encodeTursoBitsPayload(
+    elements.withUnsafeBufferPointer { [UInt8](packing: $0.span, reservingTrailingBytes: 3) },
     dimensions: elements.count
   )
 }

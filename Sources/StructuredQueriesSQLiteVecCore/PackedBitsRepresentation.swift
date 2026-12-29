@@ -131,8 +131,7 @@ extension Array where Element == Bool {
     /// // [0x85]: eight logical bits in one byte.
     /// ```
     public var vectorBytes: [UInt8] {
-      let slice = self.queryOutput[...]
-      return [UInt8](packing: slice.span)
+      self.queryOutput.withUnsafeBufferPointer { [UInt8](packing: $0.span) }
     }
 
     /// Decodes a vector blob, validating its encoding and dimensions.
@@ -144,8 +143,11 @@ extension Array where Element == Bool {
     /// ```
     public init(vectorBytes: [UInt8]) throws {
       let dimensions = try packedBitCount(for: vectorBytes.count)
-      let slice = vectorBytes[...]
-      self.init(queryOutput: [Bool](unpacking: slice.span, dimensions: dimensions))
+      self.init(
+        queryOutput: vectorBytes.withUnsafeBufferPointer {
+          [Bool](unpacking: $0.span, dimensions: dimensions)
+        }
+      )
     }
   }
 }

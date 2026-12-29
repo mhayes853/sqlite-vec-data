@@ -56,8 +56,7 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   /// let reconstructed = vector.decodedValues() // [0, 128, 255]: quantization is lossy.
   /// ```
   public init(quantizing values: [Float]) throws {
-    let slice = values[...]
-    try self.init(quantizing: slice.span)
+    self = try values.withUnsafeBufferPointer { try Self(quantizing: $0.span) }
   }
 
   init(quantizing values: Span<Float>) throws {
@@ -74,8 +73,9 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   /// let reconstructed = vector.decodedValues() // [21, 41, 61]; the supplied codes are preserved.
   /// ```
   public init(codes: [UInt8], scale: Float, shift: Float) throws {
-    let slice = codes[...]
-    try validateQuantized8Vector(codes: slice.span, scale: scale, shift: shift)
+    try codes.withUnsafeBufferPointer {
+      try validateQuantized8Vector(codes: $0.span, scale: scale, shift: shift)
+    }
     self.codes = codes
     self.scale = scale
     self.shift = shift
@@ -88,8 +88,9 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   /// let reconstructed = vector.decodedValues() // [21, 41, 61]; allocates a dense Float array.
   /// ```
   public func decodedValues() -> [Float] {
-    let slice = self.codes[...]
-    return decodeQuantized8Codes(slice.span, scale: self.scale, shift: self.shift)
+    self.codes.withUnsafeBufferPointer {
+      decodeQuantized8Codes($0.span, scale: self.scale, shift: self.shift)
+    }
   }
 
   /// The serialized blob, including any metadata required by this encoding.
@@ -100,8 +101,9 @@ public struct TursoQuantized8Vector: Hashable, Sendable, QueryBindable, VectorBy
   /// let formatTag = payload.last // 4: Turso's affine UInt8 format, including scale and shift.
   /// ```
   public var vectorBytes: [UInt8] {
-    let slice = self.codes[...]
-    return encodeQuantized8Vector(codes: slice.span, scale: self.scale, shift: self.shift)
+    self.codes.withUnsafeBufferPointer {
+      encodeQuantized8Vector(codes: $0.span, scale: self.scale, shift: self.shift)
+    }
   }
 
   /// Compares the vector components for equality.

@@ -49,8 +49,7 @@ public struct TursoSparseFloat32Vector: Hashable, Sendable, QueryBindable, Vecto
   /// let dense = vector.denseValues() // [0, 0, 1.5, 0, 0, 2.5]; omitted components become zero.
   /// ```
   public init(compressing values: [Float]) throws {
-    let slice = values[...]
-    try self.init(compressing: slice.span)
+    self = try values.withUnsafeBufferPointer { try Self(compressing: $0.span) }
   }
 
   init(compressing values: Span<Float>) throws {
