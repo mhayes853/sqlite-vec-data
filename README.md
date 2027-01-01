@@ -222,7 +222,7 @@ See the [shared vector docs](https://swiftpackageindex.com/mhayes853/sqlite-vec-
 
 ## Package traits
 
-`SQLiteVecNEON` (ARM), `SQLiteVecAVX` (x86 runtime dispatch with scalar fallback), and
+`SQLiteVecNEON` (64-bit ARM), `SQLiteVecAVX` (x86 runtime dispatch with scalar fallback), and
 `SQLiteVecStaticAPI` are enabled by default. Disable `SQLiteVecStaticAPI` for custom SQLite builds
 that require the extension API table, and use `registerSQLiteVecAutoExtension()` on non-Apple
 platforms:
