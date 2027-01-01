@@ -1,8 +1,6 @@
 #ifndef SQLITE_VEC_DATA_PLATFORM_H
 #define SQLITE_VEC_DATA_PLATFORM_H
 
-// The NEON kernels use AArch64-only intrinsics, so 32-bit ARM uses the scalar
-// fallback even when it supports NEON.
 #if defined(SQLITE_VEC_ENABLE_NEON) &&                                         \
     !(defined(__ARM_NEON) && defined(__aarch64__))
 #undef SQLITE_VEC_ENABLE_NEON
