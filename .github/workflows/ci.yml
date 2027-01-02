@@ -22,8 +22,6 @@ jobs:
         run: swift test
       - name: Build For Intel macOS
         run: swift build --build-tests --arch x86_64
-      # The package does not support armv7k, but it is the 32-bit ARM target Xcode can compile C for
-      # without another SDK. This covers the scalar fallback used on targets such as Android armv7.
       - name: Compile sqlite-vec For 32-bit ARM
         run: |
           sh Scripts/prepare-sqlite-vec.sh "$PWD/Sources/CSQLiteVec" \
