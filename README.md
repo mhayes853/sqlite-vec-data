@@ -222,18 +222,12 @@ See the [shared vector docs](https://swiftpackageindex.com/mhayes853/sqlite-vec-
 
 ## Package traits
 
-`SQLiteVecNEON` (64-bit ARM), `SQLiteVecAVX` (x86 runtime dispatch with scalar fallback), and
-`SQLiteVecStaticAPI` are enabled by default. Disable `SQLiteVecStaticAPI` for custom SQLite builds
-that require the extension API table, and use `registerSQLiteVecAutoExtension()` on non-Apple
-platforms:
+`SQLiteVecNEON` (64-bit ARM) and `SQLiteVecAVX` (x86 runtime dispatch with scalar fallback) are
+enabled by default. `SQLiteVecStaticAPI` no longer has any effect and remains only so that existing
+manifests resolve.
 
-```swift
-.package(
-  url: "https://github.com/mhayes853/sqlite-vec-data",
-  from: "1.0.0",
-  traits: ["SQLiteVecNEON", "SQLiteVecAVX"]
-)
-```
+On non-Apple platforms, sqlite-vec works with one SQLite library per process. Loading it into a
+second library's connection fails with `SQLITE_MISUSE`.
 
 `CSQLiteVec` bundles [sqlite-vec v0.1.9](https://github.com/asg017/sqlite-vec/tree/e9f598abfa0c06b328d8fe5da9c3760cce74be10);
 see `Scripts/prepare-sqlite-vec.sh` for patching, updates, and AVX dispatch tests.
