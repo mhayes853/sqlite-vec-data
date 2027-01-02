@@ -8,9 +8,8 @@ support.
 | 0.x | 1.0 |
 | --- | --- |
 | Swift 6.1+ | Swift 6.3+ |
-| `Database.loadSQLiteVecExtension()` works on Apple only | Also works on non-Apple under default `SQLiteVecStaticAPI` (throws `SQLITE_MISUSE` without it); `Configuration.prepareSQLiteVecExtension()` configures every connection |
+| `Database.loadSQLiteVecExtension()` works on Apple only | Works on every platform (on non-Apple, 1.0.0 needs its default `SQLiteVecStaticAPI` trait); `Configuration.prepareSQLiteVecExtension()` configures every connection |
 | `NEON` default; `AVX` opt-in | Renamed `SQLiteVecNEON` and `SQLiteVecAVX`, both default (x86 runtime dispatch with scalar fallback) |
-| sqlite-vec uses only the extension API table | Default `SQLiteVecStaticAPI` calls linked SQLite directly; disable if your SQLite build doesn't export those symbols |
 | Vector types in `StructuredQueriesSQLiteVecCore` | Shared types in `StructuredQueriesVectorCore`, re-exported by SQLiteVec modules |
 | Nominal `EmbeddingVector<N>` | Typealias for `FixedEmbeddingVector<N, Float>` |
 | `EmbeddingVector<N>.VectorBytesRepresentation == Self` | Wrapper whose `queryOutput` is the vector (direct Float32 binding still works) |

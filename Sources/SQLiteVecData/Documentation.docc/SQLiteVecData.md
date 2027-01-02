@@ -103,11 +103,14 @@ struct `Auto Extension Vector tests` {
 }
 ```
 
-### Link SQLite when using CSQLiteVec directly
+### Use CSQLiteVec directly
 
-`CSQLiteVec` bundles the extension only. With the default `SQLiteVecStaticAPI` trait, your app
-must link the SQLite library that opens its connections. If you use `SQLiteVecData` or your
-driver already links SQLite, no extra linker setting is needed.
+`CSQLiteVec` bundles the extension only. On non-Apple platforms, `sqlite3_vec_init` needs SQLite's
+extension API table and returns `SQLITE_MISUSE` without one. Pass `sqlite3_vec_init` to
+`sqlite3_auto_extension`, and SQLite supplies the table to each connection it opens.
+
+Your app must link the SQLite library that opens its connections. If you use `SQLiteVecData` or
+your driver already links SQLite, no extra linker setting is needed.
 
 On Linux, install the SQLite development package (`libsqlite3-dev` on Debian or Ubuntu).
 To use system SQLite, link `sqlite3` from your app's target in `Package.swift`.
