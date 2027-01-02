@@ -18,7 +18,7 @@ let package = Package(
     .default(enabledTraits: ["SQLiteVecNEON", "SQLiteVecAVX", "SQLiteVecStaticAPI"]),
     .trait(
       name: "SQLiteVecNEON",
-      description: "Enable sqlite-vec NEON vector implementations on ARM."
+      description: "Enable sqlite-vec NEON vector implementations on 64-bit ARM."
     ),
     .trait(
       name: "SQLiteVecAVX",
