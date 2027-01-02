@@ -2,6 +2,7 @@
 #define SQLITE_CORE 1
 #endif
 #include <sqlite3ext.h>
+#include <stddef.h>
 
 #include "CSQLiteVecLinked.h"
 
