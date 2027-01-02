@@ -50,6 +50,19 @@ jobs:
             -o "$RUNNER_TEMP/sqlite-vec-avx-test"
           qemu-x86_64 -cpu Nehalem "$RUNNER_TEMP/sqlite-vec-avx-test" scalar
           qemu-x86_64 -cpu Haswell "$RUNNER_TEMP/sqlite-vec-avx-test" avx
+      - name: "Check SQLite API Table Coverage"
+        run: |
+          cd "$RUNNER_TEMP"
+          package="$GITHUB_WORKSPACE/Sources"
+          clang -DSQLITE_CORE -I "$package/CSQLiteVec" -c sqlite-vec-generated/sqlite-vec.c -o used.o
+          clang -I "$package/CSQLiteVecLinked/include" \
+            -c "$package/CSQLiteVecLinked/CSQLiteVecLinked.c" -o listed.o
+          for object in used listed; do
+            nm -u $object.o | grep -o 'sqlite3_.*' | sort > $object.txt
+          done
+          missing=$(comm -23 used.txt listed.txt)
+          test -s used.txt
+          test -z "$missing" || { echo "Missing from CSQLiteVecLinked: $missing"; exit 1; }
       - name: "Test SQLite API Table"
         run: |
           clang -O2 -D_GNU_SOURCE -I Sources/CSQLiteVec \

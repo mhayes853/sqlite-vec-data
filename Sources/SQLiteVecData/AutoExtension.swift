@@ -1,4 +1,4 @@
-import CSQLiteVec
+import CSQLiteVecLinked
 import GRDB
 import GRDBSQLite
 
@@ -50,8 +50,8 @@ public func registerSQLiteVecAutoExtension() throws {
     @convention(c) (
       OpaquePointer?,
       UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
-      UnsafePointer<sqlite3_api_routines>?
-    ) -> Int32 = sqlite3_vec_init
+      UnsafeRawPointer?
+    ) -> Int32 = sqlite_vec_linked_init
   let code = sqlite3_auto_extension(
     unsafeBitCast(vecInit, to: (@convention(c) () -> Void).self)
   )

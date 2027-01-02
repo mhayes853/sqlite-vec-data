@@ -63,6 +63,7 @@ let package = Package(
       linkerSettings: [.linkedLibrary("m", .when(platforms: [.linux]))],
       plugins: [.plugin(name: "PatchSQLiteVec")]
     ),
+    .target(name: "CSQLiteVecLinked", dependencies: ["CSQLiteVec"]),
     .target(
       name: "StructuredQueriesVectorCore",
       dependencies: [
@@ -86,12 +87,9 @@ let package = Package(
     .target(
       name: "SQLiteVecData",
       dependencies: [
-        "CSQLiteVec",
+        "CSQLiteVecLinked",
         "StructuredQueriesSQLiteVecCore",
         .product(name: "SQLiteData", package: "sqlite-data")
-      ],
-      swiftSettings: [
-        .define("SQLITE_VEC_STATIC_API", .when(traits: ["SQLiteVecStaticAPI"]))
       ]
     ),
     .target(
