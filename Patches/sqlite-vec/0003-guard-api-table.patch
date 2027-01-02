@@ -1,0 +1,41 @@
+Reject a missing API table or one from a second SQLite library; sqlite-vec shares one table per process.
+
+diff --git a/sqlite-vec.c b/sqlite-vec.c
+--- a/sqlite-vec.c
++++ b/sqlite-vec.c
+@@ -18,6 +18,35 @@
+ #ifndef SQLITE_CORE
+ #include "sqlite3ext.h"
+ SQLITE_EXTENSION_INIT1
++// Apple's SDK calls the linked SQLite directly and never declares the table.
++#ifdef sqlite3_create_module_v2
++static int sqlite_vec_adopt_api(const sqlite3_api_routines *api, char **error) {
++  if (!api) {
++    return SQLITE_MISUSE;
++  }
++  static char lock;
++  while (__atomic_test_and_set(&lock, __ATOMIC_ACQUIRE)) {
++  }
++  if (!sqlite3_api) {
++    sqlite3_api = api;
++  }
++  __atomic_clear(&lock, __ATOMIC_RELEASE);
++  // One library can supply several tables, but only one version string address.
++  if (sqlite3_api->libversion() == api->libversion()) {
++    return SQLITE_OK;
++  }
++  if (error) {
++    *error = api->mprintf("sqlite-vec is already in use by another SQLite "
++                          "library in this process");
++  }
++  return SQLITE_MISUSE;
++}
++#undef SQLITE_EXTENSION_INIT2
++#define SQLITE_EXTENSION_INIT2(api)                                            \
++  int api_rc = sqlite_vec_adopt_api(api, pzErrMsg);                            \
++  if (api_rc != SQLITE_OK)                                                     \
++    return api_rc
++#endif
+ #else
+ #include "sqlite3.h"
+ #endif

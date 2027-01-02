@@ -50,6 +50,13 @@ jobs:
             -o "$RUNNER_TEMP/sqlite-vec-avx-test"
           qemu-x86_64 -cpu Nehalem "$RUNNER_TEMP/sqlite-vec-avx-test" scalar
           qemu-x86_64 -cpu Haswell "$RUNNER_TEMP/sqlite-vec-avx-test" avx
+      - name: "Test SQLite API Table"
+        run: |
+          clang -O2 -D_GNU_SOURCE -I Sources/CSQLiteVec \
+            Tests/CSQLiteVecTests/APITableTests.c "$RUNNER_TEMP/sqlite-vec-generated/sqlite-vec.c" \
+            -lsqlite3 -lm -ldl -o "$RUNNER_TEMP/sqlite-vec-api-table-test"
+          cp -L "$(clang -print-file-name=libsqlite3.so)" "$RUNNER_TEMP/libsqlite3-copy.so"
+          "$RUNNER_TEMP/sqlite-vec-api-table-test" "$RUNNER_TEMP/libsqlite3-copy.so"
       - name: "Test Swift Package on Linux"
         run: swift test
       - name: "Test Without SQLiteVecAVX on Linux"
